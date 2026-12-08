@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ETF-Tracker: local data and runtime artifacts
+data/*.db
+data/*.db-*
+data/raw/
+*.sqlite
+*.sqlite3
+.pytest_cache/

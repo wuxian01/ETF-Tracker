@@ -1,0 +1,87 @@
+"""命令行入口。
+
+用法：
+  python -m app init                 初始化：建表、写持仓池、刷新日历
+  python -m app calendar             刷新交易日历
+  python -m app daily                采集日线（持仓池）
+  python -m app minute               采集分钟线（持仓池，仅东财源）
+  python -m app quotes               采集盘中快照
+  python -m app shares [YYYY-MM-DD]  采集份额（默认最近完整交易日）
+  python -m app backfill-shares [N]  回补沪市份额历史 N 个交易日（默认 120）
+  python -m app navs                 采集单位净值
+  python -m app flow                 重算净申赎
+  python -m app all                  顺序执行 daily / shares / navs / flow（盘后）
+  python -m app serve [--port N]     启动 FastAPI 服务（默认 127.0.0.1:8000）
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+
+from . import config, store
+
+
+def _print(title: str, result: dict) -> None:
+    print(f"[{title}] " + json.dumps(result, ensure_ascii=False, default=str))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="app", description="ETF-Tracker 采集与查询")
+    parser.add_argument("command", choices=[
+        "init", "calendar", "daily", "minute", "quotes", "shares", "backfill-shares", "navs", "flow", "all", "serve",
+    ])
+    parser.add_argument("arg", nargs="?", help="shares 的目标日期 / backfill-shares 的天数")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--log", default="INFO")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=getattr(logging, args.log.upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stderr)
+
+    if args.command == "serve":
+        import uvicorn
+        uvicorn.run("app.api.main:app", host="127.0.0.1", port=args.port, log_level=args.log.lower())
+        return 0
+
+    config.ensure_dirs()
+    from .ingest import jobs
+    from . import calendar as cal
+
+    conn = store.connect()
+    try:
+        if args.command == "init":
+            n = jobs.sync_instruments(conn)
+            c = cal.refresh_calendar(conn)
+            _print("instruments", {"rows": n})
+            _print("calendar", c)
+        elif args.command == "calendar":
+            _print("calendar", cal.refresh_calendar(conn))
+        elif args.command == "daily":
+            _print("daily_bars", jobs.ingest_daily_bars(conn))
+        elif args.command == "minute":
+            _print("minute_bars", jobs.ingest_minute_bars(conn))
+        elif args.command == "quotes":
+            _print("quotes", jobs.ingest_quotes(conn))
+        elif args.command == "shares":
+            _print("shares", jobs.ingest_shares(conn, target_date=args.arg))
+        elif args.command == "backfill-shares":
+            days = int(args.arg) if args.arg else 120
+            _print("backfill_shares", jobs.backfill_shares(conn, days))
+        elif args.command == "navs":
+            _print("navs", jobs.ingest_navs(conn))
+        elif args.command == "flow":
+            _print("recompute_flow", jobs.recompute(conn))
+        elif args.command == "all":
+            _print("daily_bars", jobs.ingest_daily_bars(conn))
+            _print("shares", jobs.ingest_shares(conn))
+            _print("navs", jobs.ingest_navs(conn))
+            _print("recompute_flow", jobs.recompute(conn))
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
