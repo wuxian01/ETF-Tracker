@@ -1,0 +1,6 @@
+akshare==1.20.74
+fastapi==0.165.2
+httpx==0.29.0
+pandas==3.1.2
+pytest==9.2.0
+uvicorn==0.56.0

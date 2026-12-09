@@ -13,7 +13,7 @@
 > 免费数据源采集 → SQLite 逐日留存 → FastAPI 查询 → 静态页面展示
 > 模块化单体，不引入微服务与前端构建系统
 
-[看板预览](#界面预览) · [快速开始](#快速开始) · [数据口径](#数据口径) · [架构](#架构) · [已知限制](#已知限制)
+[看板预览](#界面预览) · [快速开始](#快速开始) · [部署到服务器](#部署到服务器) · [数据口径](#数据口径) · [架构](#架构) · [已知限制](#已知限制)
 
 </div>
 
@@ -70,8 +70,7 @@
 ```bash
 # 1. 环境
 python3 -m venv .venv
-.venv/bin/pip install -i https://mirrors.aliyun.com/pypi/simple/ \
-  akshare pandas fastapi "uvicorn[standard]" pytest httpx
+.venv/bin/pip install -r requirements.txt
 
 # 2. 初始化：建表、写入 23 只持仓池、刷新交易日历
 .venv/bin/python -m app init
@@ -91,6 +90,110 @@ python3 -m venv .venv
 打开 <http://127.0.0.1:8000/>。测试：`.venv/bin/python -m pytest tests/ -q`（7 项）。
 
 > 完整 CLI：`.venv/bin/python -m app --help`
+
+---
+
+## 部署到服务器
+
+默认 `serve` 只绑定 `127.0.0.1`，仅供本机调试。部署到服务器时用环境变量覆盖：
+
+```bash
+ETF_HOST=0.0.0.0 PORT=8000 .venv/bin/python -m app serve
+```
+
+### 1. 服务器准备
+
+```bash
+sudo apt update && sudo apt install -y python3-venv python3-pip git nginx
+git clone <你的仓库地址> /opt/ETF-Tracker
+cd /opt/ETF-Tracker
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+### 2. 初始化数据
+
+`data/etf.db` 与 `data/raw/` 被 `.gitignore` 排除，**不会随代码克隆**，需要在服务器上生成一次：
+
+```bash
+.venv/bin/python -m app init
+.venv/bin/python -m app daily
+.venv/bin/python -m app backfill-shares 120
+.venv/bin/python -m app shares
+.venv/bin/python -m app navs
+.venv/bin/python -m app flow
+```
+
+### 3. 常驻服务（systemd）
+
+`/etc/systemd/system/etf-tracker.service`：
+
+```ini
+[Unit]
+Description=ETF-Tracker dashboard
+After=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/ETF-Tracker
+Environment=ETF_HOST=127.0.0.1
+Environment=PORT=8000
+ExecStart=/opt/ETF-Tracker/.venv/bin/python -m app serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now etf-tracker
+sudo systemctl status etf-tracker
+```
+
+这里让后端只监听 `127.0.0.1`，由 Nginx 对外提供 80/443，避免把 8000 端口直接暴露。
+
+### 4. Nginx 反代与访问控制
+
+`/etc/nginx/sites-available/etf-tracker`：
+
+```nginx
+server {
+    listen 80;
+    server_name your-domain-or-ip;
+
+    location / {
+        auth_basic "ETF Tracker";
+        auth_basic_user_file /etc/nginx/.htpasswd;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+```
+
+```bash
+sudo htpasswd -c /etc/nginx/.htpasswd yourname
+sudo ln -s /etc/nginx/sites-available/etf-tracker /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+看板没有内置登录，务必用 Basic Auth 或 IP 白名单限制访问。公网 HTTPS 可用 `certbot --nginx` 免费签发证书。
+
+### 5. 盘后定时更新
+
+```cron
+30 16 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app daily >> data/ingest.log 2>&1
+0  20 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app shares >> data/ingest.log 2>&1
+30 20 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app navs  >> data/ingest.log 2>&1
+0  21 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app flow  >> data/ingest.log 2>&1
+```
+
+服务器时区设为 `Asia/Shanghai`。若服务器在家里而非公网 VPS，还需在路由器做端口转发，或用 Tailscale/ZeroTier 等组网后访问内网地址。
+
+完成后在本地浏览器打开 `http://your-domain-or-ip/`。
 
 ---
 

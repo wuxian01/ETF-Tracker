@@ -11,13 +11,16 @@
   python -m app navs                 采集单位净值
   python -m app flow                 重算净申赎
   python -m app all                  顺序执行 daily / shares / navs / flow（盘后）
-  python -m app serve [--port N]     启动 FastAPI 服务（默认 127.0.0.1:8000）
+  python -m app serve [--port N]     启动 FastAPI 服务
+                                     默认 127.0.0.1:8000；部署时可用
+                                     ETF_HOST=0.0.0.0 / PORT=8000 覆盖
 """
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
 import sys
 
 from . import config, store
@@ -42,7 +45,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         import uvicorn
-        uvicorn.run("app.api.main:app", host="127.0.0.1", port=args.port, log_level=args.log.lower())
+        host = os.getenv("ETF_HOST", "127.0.0.1")
+        port = int(os.getenv("PORT", str(args.port)))
+        uvicorn.run("app.api.main:app", host=host, port=port, log_level=args.log.lower())
         return 0
 
     config.ensure_dirs()
