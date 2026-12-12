@@ -287,8 +287,35 @@ ETF-Tracker/
 ├── static/                  # index.html + js/ + vendor/echarts.min.js
 ├── docs/screenshots/        # 界面预览截图
 ├── data/                    # SQLite 数据库与原始响应（gitignore）
-└── tests/test_core.py       # 核心不变量测试
+├── tests/test_core.py       # 核心不变量测试
+└── openspec/                # 规范驱动开发（见下节）
+    ├── config.yaml          # 项目背景与核心口径约束
+    ├── specs/               # 已归档的系统规范（事实来源）
+    └── changes/             # 进行中的变更提案
 ```
+
+---
+
+## 用 OpenSpec 做变更
+
+项目用 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 管理规范：改代码前先对齐"为什么改、改什么、怎么验"，规格随代码进 Git，跨会话不丢失。这对数据口径类改动尤其重要——`openspec/config.yaml` 里固化了份额接口、净申赎公式等核心约束。
+
+**涉及数据口径、数据源、计算公式的改动**走完整流程：
+
+```bash
+# 1. 发起提案：生成 proposal.md / specs / design.md / tasks.md
+/opsx:propose add-xxx
+
+# 2. 审查上述文档，确认无误后再实现
+/opsx:apply
+
+# 3. 验证通过后归档，增量规范合并进主 specs
+/opsx:archive
+```
+
+也可用 CLI：`openspec list` 看变更、`openspec show <name>` 看详情、`openspec validate <name>` 校验。
+
+**日常小改**（修显示、调样式）不必建 change 目录，直接改，跑测试即可。命令行工具已全局安装（`@fission-ai/openspec`，v2.4.0），技能位于 `.agents/skills/`，并链接到 `.workbuddy/skills/` 与 `.codebuddy/skills/`。
 
 ---
 
@@ -304,8 +331,8 @@ ETF-Tracker/
 ## 已知限制
 
 1. **分钟线常缺**：东财 push2 限流频繁，当前环境未采集到。前端显示友好提示，限流恢复后执行 `python -m app minute`。
-2. **深市份额无法回补**：接口只返回当日快照，历史依赖每日留存。首版仅 1 天数据，深市 ETF 净申赎留空。
-3. **净值全量慢**：单只约 178 次分页请求，23 只可能超时，建议分批或只更新近期。
+2. **深市份额回补窗口约 6 个月**：深交所日频接口超出窗口的早期日期无法回溯，相关问题日期留空不补零。
+3. **净值首建库较慢**：全量拉取单只约 178 次分页请求，23 只耗时较长；日更已改为只拉近 7 天。
 4. **历史失败记录**：数据状态页保留 2 条失败痕迹（进程中断、上游偶发 KeyError），相关数据已由后续任务补齐，以最新成功记录为准。
 5. **两套预览**：静态原型在 `etf-dashboard-prototype/`，本项目访问 `http://127.0.0.1:8000/`。
 

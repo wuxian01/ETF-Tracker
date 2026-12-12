@@ -1,0 +1,46 @@
+schema: spec-driven
+
+context: |
+  Language: zh
+  All artifacts must be written in zh.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Project: ETF-Tracker — ETF 看板（FastAPI + SQLite WAL + 原生 HTML/JS/ECharts 模块化单体）。
+  单人维护的个人项目，追踪中央汇金披露持仓的 23 只 ETF。
+
+  核心口径（改动数据源或计算逻辑前必须核对）：
+  - 日线主源新浪 fund_etf_hist_sina，volume 单位为份，入库除以 100 转为手
+  - 沪市份额 fund_etf_scale_sse(date)；深市份额 fund_scale_daily_szse(start,end) 可回溯约 6 个月
+    （曾误用无日期参数的 fund_etf_scale_szse() 快照接口，错误得出"深市不可回溯"结论，
+    导致 2026-12-09~11 三天缺口。任何"某数据源不支持历史"的判断必须先实测接口签名与返回）
+  - 净申赎 flow(T) = (shares(T) - shares(T-1)) * nav(T)；T-1 必须是相邻可比交易日，
+    缺日留空不补零；首日无基期留空；单位：份额=份、净值=元/份、flow=元
+  - 校验不通过的行拒绝入库，不用旧值覆盖，不补零
+  - 所有写入必须幂等（upsert），采集失败不阻断其他标的
+
+  工程约定：
+  - 涨红跌绿（中国习惯），页面金额按亿展示，成交量按万手
+  - 改动后须运行 .venv/bin/python -m pytest tests/ -q
+  - 日更用 python -m app update，补缺口用 python -m app catchup N
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
