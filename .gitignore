@@ -222,6 +222,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# ETF-Tracker: AI tool local skill links (source of truth is .agents/skills/)
+.codebuddy/
+.workbuddy/
+
 # ETF-Tracker: local data and runtime artifacts
 data/*.db
 data/*.db-*

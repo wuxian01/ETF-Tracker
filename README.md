@@ -287,35 +287,8 @@ ETF-Tracker/
 ├── static/                  # index.html + js/ + vendor/echarts.min.js
 ├── docs/screenshots/        # 界面预览截图
 ├── data/                    # SQLite 数据库与原始响应（gitignore）
-├── tests/test_core.py       # 核心不变量测试
-└── openspec/                # 规范驱动开发（见下节）
-    ├── config.yaml          # 项目背景与核心口径约束
-    ├── specs/               # 已归档的系统规范（事实来源）
-    └── changes/             # 进行中的变更提案
+└── tests/test_core.py       # 核心不变量测试
 ```
-
----
-
-## 用 OpenSpec 做变更
-
-项目用 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 管理规范：改代码前先对齐"为什么改、改什么、怎么验"，规格随代码进 Git，跨会话不丢失。这对数据口径类改动尤其重要——`openspec/config.yaml` 里固化了份额接口、净申赎公式等核心约束。
-
-**涉及数据口径、数据源、计算公式的改动**走完整流程：
-
-```bash
-# 1. 发起提案：生成 proposal.md / specs / design.md / tasks.md
-/opsx:propose add-xxx
-
-# 2. 审查上述文档，确认无误后再实现
-/opsx:apply
-
-# 3. 验证通过后归档，增量规范合并进主 specs
-/opsx:archive
-```
-
-也可用 CLI：`openspec list` 看变更、`openspec show <name>` 看详情、`openspec validate <name>` 校验。
-
-**日常小改**（修显示、调样式）不必建 change 目录，直接改，跑测试即可。命令行工具已全局安装（`@fission-ai/openspec`，v2.4.0），技能位于 `.agents/skills/`，并链接到 `.workbuddy/skills/` 与 `.codebuddy/skills/`。
 
 ---
 
