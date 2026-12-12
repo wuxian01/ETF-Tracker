@@ -226,6 +226,7 @@ __marimo__/
 data/*.db
 data/*.db-*
 data/raw/
+data/.ingest.lock
 *.sqlite
 *.sqlite3
 .pytest_cache/

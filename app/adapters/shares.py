@@ -1,12 +1,14 @@
 """份额与净值适配器。
 
-实测（2026-12-08，akshare 1.20.74）：
+实测（2026-12-12，akshare 1.20.74）：
 - 沪市份额 fund_etf_scale_sse(date=YYYYMMDD)：可按日期回溯（至少 6 个月），返回全市场当日快照，单位份
-- 深市份额 fund_etf_scale_szse()：无日期参数，仅返回最新快照；历史无法回溯，必须每日留存
-- 净值 fund_exchange_nav_hist_em(fund=code)：基金净值历史，含单位净值与净值日期
+- 深市份额 fund_scale_daily_szse(start_date, end_date, symbol='ETF')：深交所日频数据，
+  可回溯 6 个月；另有 fund_etf_scale_szse() 仅最新快照，两者同一口径（实测 781 只完全一致）
+- 深市基金规模接口日期跨度不得超过 6 个月，超出返回空表
+- 净值 fund_exchange_nav_hist_em(fund, start_date, end_date)：支持日期区间，可增量拉取
 
-设计：沪市按「目标交易日」拉取以保证所属日期正确；深市只能拉当日并标注 target=拉取日，
-所属日期以披露为准，拉取时若非交易日则不写入（避免把旧快照标成新日期）。
+设计：沪深均按「目标交易日」拉取以保证所属日期正确；深市在目标日非最新交易日时
+走历史日频接口，最新交易日可走快照接口作降级。非交易日不写入，避免把旧快照标成新日期。
 """
 from __future__ import annotations
 
@@ -41,10 +43,35 @@ def shares_szse() -> dict[str, dict]:
     return out
 
 
-def nav_history(code: str) -> list[dict]:
-    """基金单位净值历史。返回 [{trade_date, nav}]，按日期升序。"""
+def shares_szse_history(date_yyyymmdd: str) -> dict[str, dict]:
+    """深交所日频份额历史。返回 {code: {trade_date, shares}}，可回溯约 6 个月。
+
+    与 shares_szse() 快照口径一致（实测 781 只基金份额完全相同），
+    但带「日期」字段，可按目标交易日精确入库，因此深市份额不再依赖当日留存。
+    """
     import akshare as ak
-    df = _with_retry(lambda: ak.fund_exchange_nav_hist_em(fund=code))
+    df = _with_retry(lambda: ak.fund_scale_daily_szse(
+        start_date=date_yyyymmdd, end_date=date_yyyymmdd, symbol="ETF"))
+    out: dict[str, dict] = {}
+    for r in df.to_dict("records"):
+        code = str(r["基金代码"]).zfill(6)
+        out[code] = {"trade_date": str(r["日期"])[:10], "shares": _f(r["基金份额"])}
+    return out
+
+
+def nav_history(code: str, start_date: str | None = None, end_date: str | None = None) -> list[dict]:
+    """基金单位净值历史。返回 [{trade_date, nav}]，按日期升序。
+
+    start_date/end_date 为 YYYYMMDD；传入时走接口区间查询，日更只拉近几日，
+    避免每天全量拉 400 天。不传则保留全量行为（首建库用）。
+    """
+    import akshare as ak
+    kw = {"fund": code}
+    if start_date:
+        kw["start_date"] = start_date
+    if end_date:
+        kw["end_date"] = end_date
+    df = _with_retry(lambda: ak.fund_exchange_nav_hist_em(**kw))
     out = []
     for r in df.to_dict("records"):
         out.append({"trade_date": str(r["净值日期"])[:10], "nav": _f(r["单位净值"])})
@@ -58,7 +85,10 @@ def _market(code: str) -> str:
 
 def fetch_shares_for(codes: list[str], target_date: str, is_trading_day) -> tuple[list[tuple[str, dict]], str, str | None]:
     """拉取一组代码在 target_date 的份额。
-    返回 ([(code, {trade_date, shares})], source, note)。深市仅当日可取。
+
+    返回 ([(code, {trade_date, shares})], source, note)。
+    沪深均按目标交易日取数：沪市走 sse(date)，深市走深交所日频历史接口。
+    非交易日不写入，避免把旧快照标成新日期。
     """
     ymd = target_date.replace("-", "")
     sh = [c for c in codes if _market(c) == "SH"]
@@ -66,6 +96,9 @@ def fetch_shares_for(codes: list[str], target_date: str, is_trading_day) -> tupl
     results: list[tuple[str, dict]] = []
     note_parts: list[str] = []
     source_parts: list[str] = []
+
+    if not is_trading_day(target_date):
+        return results, "none", "非交易日不写入"
 
     if sh:
         try:
@@ -81,22 +114,21 @@ def fetch_shares_for(codes: list[str], target_date: str, is_trading_day) -> tupl
             note_parts.append(f"沪市份额失败: {type(e).__name__}")
 
     if sz:
-        today = datetime.now().strftime("%Y-%m-%d")
-        if target_date != today:
-            note_parts.append("深市份额仅支持当日快照，历史不可回溯")
-        elif not is_trading_day():
-            note_parts.append("深市份额：非交易日不写入")
-        else:
-            try:
-                snap = shares_szse()
-                for c in sz:
-                    if c in snap and snap[c]["shares"] is not None:
-                        results.append((c, {**snap[c], "trade_date": target_date}))
+        try:
+            hist = shares_szse_history(ymd)
+            got = 0
+            for c in sz:
+                if c in hist and hist[c]["shares"] is not None:
+                    results.append((c, hist[c]))
+                    got += 1
+            if got:
                 source_parts.append("szse")
-                throttle()
-            except RateLimited:
-                raise
-            except Exception as e:  # noqa: BLE001
-                note_parts.append(f"深市份额失败: {type(e).__name__}")
+            else:
+                note_parts.append("深市日频无目标日数据")
+            throttle()
+        except RateLimited:
+            raise
+        except Exception as e:  # noqa: BLE001
+            note_parts.append(f"深市份额失败: {type(e).__name__}")
 
     return results, "+".join(source_parts) or "none", "；".join(note_parts) or None

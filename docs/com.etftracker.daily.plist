@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.etftracker.daily</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker/.venv/bin/python</string>
+        <string>-m</string>
+        <string>app</string>
+        <string>update</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>21</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker/data/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker/data/launchd.err.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

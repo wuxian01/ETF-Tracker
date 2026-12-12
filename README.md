@@ -31,19 +31,19 @@
 | 数据到底可不可信？ | 数据状态 | 每个采集任务的目标日、状态、覆盖与失败原因 |
 
 <details>
-<summary><b>当前数据快照</b>（2026-12-08 真实数据，非模拟）</summary>
+<summary><b>当前数据快照</b>（2026-12-11 真实数据，非模拟）</summary>
 
 | 指标 | 数值 |
 |---|---|
 | 持仓池 | 23 只 ETF，11 类跟踪指数 |
-| 日线覆盖 | 22 个交易日 |
-| 当日成交额合计 | 405.8 亿元 |
-| 当日成交量合计 | 17,352 万手 |
-| 510300 最新份额 | 594.54 亿份 |
-| 510300 今日净申赎 | −8.91 亿元（净赎回） |
-| 510300 近 20 日净申购 | +528.66 亿元 |
+| 日线覆盖 | 25 个交易日 |
+| 当日成交额合计 | 506.9 亿元 |
+| 当日成交量合计 | 21,310 万手 |
+| 510300 最新份额 | 597.76 亿份 |
+| 510300 今日净申赎 | +13.35 亿元（净申购） |
+| 510300 近 20 日净申购 | +571.43 亿元 |
 
-**手算校验**：510300 在 12-04 净申购 +89.9 亿、12-07 净申购 +70.7 亿，均与页面结果一致。
+**手算校验**：510300 在 12-11 份额由 594.47 增至 597.76 亿份，增量 3.29 亿份 × 当日净值 4.064 ≈ +13.35 亿元，与页面一致。
 
 </details>
 
@@ -182,18 +182,33 @@ sudo nginx -t && sudo systemctl reload nginx
 
 看板没有内置登录，务必用 Basic Auth 或 IP 白名单限制访问。公网 HTTPS 可用 `certbot --nginx` 免费签发证书。
 
-### 5. 盘后定时更新
+### 5. 每日自动更新
 
-```cron
-30 16 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app daily >> data/ingest.log 2>&1
-0  20 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app shares >> data/ingest.log 2>&1
-30 20 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app navs  >> data/ingest.log 2>&1
-0  21 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app flow  >> data/ingest.log 2>&1
+一个命令完成盘后全部采集：`update` 会先检查交易日，再依次执行日线 → 份额 → 净值 → 净申赎重算，带文件锁防止重入，每步写入 `ingest_run` 供状态页追溯。
+
+```bash
+.venv/bin/python -m app update          # 交易日执行；非交易日自动跳过
+.venv/bin/python -m app catchup 30      # 回补最近 30 个交易日的缺口（幂等，可反复跑）
+.venv/bin/python -m app update --force  # 强制在任意日期执行
 ```
 
-服务器时区设为 `Asia/Shanghai`。若服务器在家里而非公网 VPS，还需在路由器做端口转发，或用 Tailscale/ZeroTier 等组网后访问内网地址。
+**Linux 服务器（cron）** — 时区设为 `Asia/Shanghai`：
 
-完成后在本地浏览器打开 `http://your-domain-or-ip/`。
+```cron
+0 21 * * 1-5 cd /opt/ETF-Tracker && .venv/bin/python -m app update >> data/ingest.log 2>&1
+```
+
+**本地 Mac（launchd）** — 仓库自带 `docs/com.etftracker.daily.plist`，21:00 触发，比 cron 好在睡眠唤醒后会补跑错过的任务：
+
+```bash
+cp docs/com.etftracker.daily.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.etftracker.daily.plist
+launchctl list | grep etftracker     # 确认已加载
+```
+
+数据新鲜度会显示在「数据状态」页顶部：最新数据日落后于应有交易日时，会提示滞后天数。若长期无人值守，建议每周手动跑一次 `catchup 30` 兜底。
+
+若服务器在家里而非公网 VPS，还需在路由器做端口转发，或用 Tailscale/ZeroTier 等组网后访问内网地址。完成后在本地浏览器打开 `http://your-domain-or-ip/`。
 
 ---
 
@@ -201,17 +216,19 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ### 数据源
 
-按指标选源，不绑定一家。下表为 2026-12-08 实测结论：
+按指标选源，不绑定一家。下表为 2026-12-12 实测结论：
 
 | 指标 | 来源 | 入库单位 | 覆盖范围与注意点 |
 |---|---|---|---|
-| 日线行情 | `fund_etf_hist_sina`（新浪） | 量=手，额=元 | 3532 根历史，沪深均可用；东财 push2 常限流，作降级 |
+| 日线行情 | `fund_etf_hist_sina`（新浪） | 量=手，额=元 | 历史充足，沪深均可用；东财 push2 常限流，作降级 |
 | 分钟线 | `fund_etf_hist_min_em`（东财） | 量=手，额=元 | 唯一来源，仅近 5 个交易日、不复权 |
 | 盘中快照 | `fund_etf_spot_em`（东财） | 同上 | 限流时降级为最后一根日线 |
 | 份额・沪市 | `fund_etf_scale_sse(date)` | 份 | 可回溯至少 6 个月 |
-| 份额・深市 | `fund_etf_scale_szse()` | 份 | **仅当日快照**，必须每日留存，无法回补 |
-| 单位净值 | `fund_exchange_nav_hist_em` | 元/份 | 分页约 178 次/只，全量拉取较慢 |
+| 份额・深市 | `fund_scale_daily_szse(start,end)` | 份 | **深交所日频，可回溯约 6 个月**；与快照接口 `fund_etf_scale_szse()` 口径一致（实测 781 只完全相同） |
+| 单位净值 | `fund_exchange_nav_hist_em` | 元/份 | 支持日期区间，首建库全量较慢，日更只拉近 7 天 |
 | 交易日历 | `calendar_trade_date_hist_sina` | — | 接口已更名，覆盖至年末 |
+
+> 深市份额曾误用无日期参数的快照接口，导致 2026-12-09～12-11 三天缺口；改用日频接口后已完整补回。沪深份额均支持按目标日回溯，某天采集失败可在次日用 `catchup` 补，不依赖当日留存。
 
 > 新浪日线 `volume` 单位为**份**，采集时除以 100 归一为手。校验模块用 `成交额 / (成交量 × 100) ≈ 收盘价` 反向检查，曾据此拦下单位错误数据。
 
@@ -223,7 +240,7 @@ flow(T) = (shares(T) − shares(T−1)) × nav(T)
 
 - **T−1 必须是相邻可比交易日**：若两份额日之间存在交易日（缺日），留空，不补零。
 - **首日无基期**：留空，不产生虚假流量。
-- **深市**：份额历史未留存时，净申赎留空。
+- **深市**：份额可回溯约 6 个月，超出窗口的早期日期留空。
 - 这是**估算值**，不等同真实资金流，更不能据此判断交易主体。
 
 ### 持仓池口径

@@ -15,6 +15,9 @@ MINUTE_BARS_RETAIN_DAYS = int(os.environ.get("ETF_MINUTE_RETAIN", "90"))
 # 请求间隔（秒）：对免费公开接口限频
 REQUEST_INTERVAL_SEC = float(os.environ.get("ETF_REQUEST_INTERVAL", "0.5"))
 
+# 日更时净值的增量回看天数；缺口补采独立于该值（catchup 用自己的 days）
+NAV_INCREMENT_DAYS = int(os.environ.get("ETF_NAV_INCREMENT_DAYS", "7"))
+
 # 盘中快照刷新间隔（秒）。前端轮询 30 秒，后台按源限频
 QUOTE_REFRESH_SEC = int(os.environ.get("ETF_QUOTE_REFRESH", "30"))
 

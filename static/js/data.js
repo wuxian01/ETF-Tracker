@@ -48,6 +48,7 @@
     var holderKeys = Object.keys(D.pool.holders || {});
     var DAO = {
       label: '真实数据', isMock: false, asOf: D.meta.asOf, fetchedAt: D.meta.fetchedAt, source: D.meta.source,
+      expectedDate: D.meta.expectedDate, staleDays: D.meta.staleDays, staleLevel: D.meta.staleLevel,
       holderNames: D.pool.holders || {}, holderKeys: holderKeys,
       tradingDates: function () { return D.poolDaily[260].dates.slice(); },
       listPool: function () {

@@ -55,7 +55,21 @@
 
   /* ---------- 数据状态页 ---------- */
   function renderStatus() {
-    var runs = DAO().ingestRuns();
+    var dao = DAO();
+    var bar = $('freshnessBar');
+    if (bar && dao.asOf) {
+      var lvl = dao.staleLevel, days = dao.staleDays;
+      var map = {
+        fresh: { cls: 'ok', txt: '数据已是最新', sub: '与应有交易日 ' + (dao.expectedDate || '—') + ' 一致' },
+        lagging: { cls: 'pending', txt: '数据滞后 ' + days + ' 个交易日', sub: '最新 ' + dao.asOf + ' / 应有 ' + (dao.expectedDate || '—') + '，建议手动补采' },
+        stale: { cls: 'stale', txt: '数据严重滞后 ' + days + ' 个交易日', sub: '最新 ' + dao.asOf + ' / 应有 ' + (dao.expectedDate || '—') + '，请检查定时任务' },
+        unknown: { cls: 'pending', txt: '新鲜度未知', sub: '交易日历未覆盖，无法判断' }
+      };
+      var m = map[lvl] || map.unknown;
+      bar.innerHTML = '<div class="badge ' + m.cls + '" style="font-size:13px;padding:8px 14px"><span class="dot"></span>' +
+        esc(m.txt) + '<span class="muted" style="font-weight:400">' + esc(m.sub) + '</span></div>';
+    }
+    var runs = dao.ingestRuns();
     var tb = $('runTable').querySelector('tbody');
     tb.innerHTML = '';
     runs.forEach(function (r) {

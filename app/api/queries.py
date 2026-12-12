@@ -5,6 +5,7 @@ import sqlite3
 from datetime import datetime
 
 from .. import config
+from ..calendar import is_trading_day, last_completed_trading_day
 from ..flows import flow_summaries
 
 
@@ -26,10 +27,29 @@ def _meta(conn: sqlite3.Connection) -> dict:
     row = conn.execute("SELECT MAX(ts) d FROM bar WHERE freq='1d'").fetchone()
     last = row["d"] if row else None
     runs = conn.execute("SELECT status, COUNT(*) n FROM ingest_run WHERE finished_at IS NOT NULL GROUP BY status").fetchall()
+    # 数据新鲜度：最新数据日 vs 应有交易日，按交易日历计滞后天数
+    expected = last_completed_trading_day(conn)
+    stale_days = None
+    stale_level = "unknown"
+    if last:
+        cur = last
+        stale_days = 0
+        for _ in range(60):
+            nxt = conn.execute(
+                "SELECT MIN(trade_date) d FROM trading_calendar WHERE market='SH' AND is_open=1 AND trade_date>?",
+                (cur,)).fetchone()["d"]
+            if not nxt or nxt > expected:
+                break
+            stale_days += 1
+            cur = nxt
+        stale_level = "fresh" if stale_days == 0 else ("stale" if stale_days >= 3 else "lagging")
     return {
         "asOf": last,
+        "expectedDate": expected,
+        "staleDays": stale_days,
+        "staleLevel": stale_level,
         "fetchedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "source": "真实数据：新浪（日线）/ 沪深交易所（份额）/ 东财（净值）",
+        "source": "真实数据：新浪（日线）/ 深交所・上交所（份额）/ 东财（净值）",
         "isMock": False,
         "runs": {r["status"]: r["n"] for r in runs},
     }

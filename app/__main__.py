@@ -11,6 +11,8 @@
   python -m app navs                 采集单位净值
   python -m app flow                 重算净申赎
   python -m app all                  顺序执行 daily / shares / navs / flow（盘后）
+  python -m app update [--force]     盘后一键更新（交易日门禁 + 全部步骤，带文件锁）
+  python -m app catchup [N]          回补最近 N 个交易日的份额/净值/申赎（默认 30）
   python -m app serve [--port N]     启动 FastAPI 服务
                                      默认 127.0.0.1:8000；部署时可用
                                      ETF_HOST=0.0.0.0 / PORT=8000 覆盖
@@ -18,10 +20,13 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import logging
 import os
 import sys
+from contextlib import contextmanager
+from pathlib import Path
 
 from . import config, store
 
@@ -30,13 +35,31 @@ def _print(title: str, result: dict) -> None:
     print(f"[{title}] " + json.dumps(result, ensure_ascii=False, default=str))
 
 
+@contextmanager
+def _single_instance():
+    """文件锁：防止定时重入或多个采集进程同时写库。锁常驻到进程结束。"""
+    config.ensure_dirs()
+    path = config.DATA_DIR / ".ingest.lock"
+    fh = path.open("w")
+    try:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        fh.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app", description="ETF-Tracker 采集与查询")
     parser.add_argument("command", choices=[
-        "init", "calendar", "daily", "minute", "quotes", "shares", "backfill-shares", "navs", "flow", "all", "serve",
+        "init", "calendar", "daily", "minute", "quotes", "shares", "backfill-shares", "navs", "flow", "all", "update", "catchup", "serve",
     ])
-    parser.add_argument("arg", nargs="?", help="shares 的目标日期 / backfill-shares 的天数")
+    parser.add_argument("arg", nargs="?", help="shares 的目标日期 / backfill-shares 或 catchup 的天数")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--force", action="store_true", help="update 强制在非交易日也执行")
     parser.add_argument("--log", default="INFO")
     args = parser.parse_args(argv)
 
@@ -83,6 +106,19 @@ def main(argv: list[str] | None = None) -> int:
             _print("shares", jobs.ingest_shares(conn))
             _print("navs", jobs.ingest_navs(conn))
             _print("recompute_flow", jobs.recompute(conn))
+        elif args.command == "update":
+            with _single_instance() as acquired:
+                if not acquired:
+                    _print("daily_update", {"status": "skipped", "reason": "已有采集进程在运行"})
+                else:
+                    _print("daily_update", jobs.daily_update(conn, force=args.force))
+        elif args.command == "catchup":
+            with _single_instance() as acquired:
+                if not acquired:
+                    _print("catchup", {"status": "skipped", "reason": "已有采集进程在运行"})
+                else:
+                    days = int(args.arg) if args.arg else 30
+                    _print("catchup", jobs.catchup(conn, days))
     finally:
         conn.close()
     return 0

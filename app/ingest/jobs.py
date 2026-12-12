@@ -138,7 +138,8 @@ def ingest_shares(conn: sqlite3.Connection, target_date: str | None = None, code
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "shares", target, "sse/szse", batch)
     try:
-        results, src, note = shares_adapter.fetch_shares_for(codes, target, lambda: is_trading_day(conn))
+        results, src, note = shares_adapter.fetch_shares_for(
+            codes, target, lambda d: is_trading_day(conn, date.fromisoformat(d)))
         raw_store.save_raw("shares", None, batch, [{"code": c, **r} for c, r in results], src)
         checked = validate.check_shares(results)
         n = 0
@@ -168,16 +169,17 @@ def ingest_shares(conn: sqlite3.Connection, target_date: str | None = None, code
 
 
 def backfill_shares(conn: sqlite3.Connection, days: int = 120) -> dict:
-    """回补沪市份额历史（深市不可回溯，跳过）。"""
+    """回补沪深份额历史。沪市 sse(date)、深市深交所日频接口，均可按目标日回溯。"""
     dates = recent_trading_days(conn, days)
-    done, skipped = 0, 0
+    done, skipped, total_rows = 0, 0, 0
     for d in dates:
-        r = ingest_shares(conn, target_date=d, codes=[c for c in config.pool_codes() if c.startswith("5")])
+        r = ingest_shares(conn, target_date=d)
+        total_rows += r.get("rows", 0)
         if r["status"] in ("ok", "partial") and r["rows"]:
             done += 1
         else:
             skipped += 1
-    return {"dates_done": done, "dates_skipped": skipped}
+    return {"dates_done": done, "dates_skipped": skipped, "rows": total_rows}
 
 
 # ---------------- 净值 ----------------
@@ -188,10 +190,12 @@ def ingest_navs(conn: sqlite3.Connection, codes: list[str] | None = None, lookba
     target = last_completed_trading_day(conn)
     run_id = writers.start_run(conn, "navs", target, "eastmoney", batch)
     since = (date.today() - timedelta(days=lookback_days)).isoformat()
+    start_ymd = since.replace("-", "")
+    end_ymd = date.today().strftime("%Y%m%d")
     total, errors = 0, []
     for code in codes:
         try:
-            rows = shares_adapter.nav_history(code)
+            rows = shares_adapter.nav_history(code, start_ymd, end_ymd)
             market.throttle()
             raw_store.save_raw("navs", code, batch, rows[-5:], "eastmoney")
             checked = validate.check_navs(rows)
@@ -218,3 +222,61 @@ def recompute(conn: sqlite3.Connection) -> dict:
     with store.transaction(conn):
         writers.finish_run(conn, run_id, "ok", sum(result.values()))
     return result
+
+
+# ---------------- 日更编排 ----------------
+
+def _is_open(conn: sqlite3.Connection, d: str) -> bool:
+    """目标日是否为交易日；日历缺覆盖时按工作日近似。"""
+    return is_trading_day(conn, date.fromisoformat(d))
+
+
+def daily_update(conn: sqlite3.Connection, force: bool = False) -> dict:
+    """盘后一键更新：交易日门禁 → 日线 → 份额 → 净值(增量) → 净申赎重算。
+
+    非交易日直接跳过，不产生子任务的 ingest_run；force=True 用于补跑历史日。
+    每一步独立记录 ingest_run，失败不阻断后续步骤，最终返回聚合状态。
+    """
+    target = last_completed_trading_day(conn)
+    if not force and not _is_open(conn, target):
+        return {"target": target, "status": "skipped", "reason": "非交易日", "steps": {}}
+
+    batch = store.new_batch_id()
+    run_id = writers.start_run(conn, "daily_update", target, "orchestrator", batch)
+    steps: dict[str, dict] = {}
+    steps["daily_bars"] = ingest_daily_bars(conn)
+    steps["shares"] = ingest_shares(conn)
+    steps["navs"] = ingest_navs(conn, lookback_days=config.NAV_INCREMENT_DAYS)
+    steps["flow"] = {"status": "ok", "rows": sum(recompute(conn).values())}
+
+    failed = [k for k, v in steps.items() if v.get("status") == "failed"]
+    partial = [k for k, v in steps.items() if v.get("status") == "partial"]
+    status = "failed" if len(failed) == len(steps) else ("partial" if failed or partial else "ok")
+    note = None
+    if failed or partial:
+        note = "异常步骤: " + ",".join(failed + partial)
+    with store.transaction(conn):
+        writers.finish_run(conn, run_id, status, None, note)
+    return {"target": target, "status": status, "steps": steps}
+
+
+def catchup(conn: sqlite3.Connection, days: int = 30) -> dict:
+    """缺口补采：按交易日回看 days 天，重跑日线/份额/净值/申赎。
+
+    日线按自然日回看（days 个交易日约需 days*1.5+7 个自然日），
+    沪深份额与净值均支持按目标日区间回补。幂等 upsert，可反复执行。
+    返回逐日份额补采结果。
+    """
+    dates = recent_trading_days(conn, days)
+    daily = ingest_daily_bars(conn, lookback_days=int(days * 1.5) + 7)
+    share_by_day: dict[str, dict] = {}
+    for d in dates:
+        share_by_day[d] = ingest_shares(conn, target_date=d)
+    navs = ingest_navs(conn, lookback_days=days)
+    flow_rows = sum(recompute(conn).values())
+    ok_days = [d for d, r in share_by_day.items() if r.get("status") in ("ok", "partial") and r.get("rows")]
+    return {
+        "days": len(dates), "daily": daily,
+        "share_ok_days": len(ok_days), "share_detail": share_by_day,
+        "navs": navs, "flow_rows": flow_rows,
+    }
