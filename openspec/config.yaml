@@ -19,6 +19,9 @@ context: |
   - 所有写入必须幂等（upsert），采集失败不阻断其他标的
 
   工程约定：
+  - README.md 准入规则：只允许产品功能描述（定位、功能、界面、快速开始、部署、数据口径、架构、验证、已知限制）。
+    本地开发环境配置（代理/VPN/shell 别名/个人机器端口）、临时排错记录、开发工作流工具说明等非产品内容，
+    一律放 docs/ 独立文档或 .workbuddy 项目日志，禁止写入 README.md；详见 specs/documentation/spec.md
   - 涨红跌绿（中国习惯），页面金额按亿展示，成交量按万手
   - 改动后须运行 .venv/bin/python -m pytest tests/ -q
   - 日更用 python -m app update，补缺口用 python -m app catchup N
