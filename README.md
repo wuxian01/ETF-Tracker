@@ -210,6 +210,26 @@ launchctl list | grep etftracker     # 确认已加载
 
 若服务器在家里而非公网 VPS，还需在路由器做端口转发，或用 Tailscale/ZeroTier 等组网后访问内网地址。完成后在本地浏览器打开 `http://your-domain-or-ip/`。
 
+### 开发环境代理
+
+本地开 VPN 时（本机 mixed 端口 `127.0.0.1:7897`，HTTP/SOCKS5 均可），git 已配置全局代理，push/clone 不依赖 shell 环境变量：
+
+```bash
+git config --global http.proxy http://127.0.0.1:7897
+git config --global https.proxy http://127.0.0.1:7897
+```
+
+其他需要翻墙的命令（curl / pip / npm 等）可加载仓库内的切换脚本：
+
+```bash
+source docs/proxy.sh
+proxy-on          # 开启：设置 http(s)_proxy / all_proxy，保留 no_proxy 本地地址
+proxy-status      # 查看当前代理配置与 GitHub 连通性
+proxy-off         # 关闭
+```
+
+> 排错提示：若 git 报 502 或 `CONNECT tunnel failed`，先 `proxy-status` 看环境变量是否指向了失效端口。git 自身配置的优先级高于环境变量，两者并存时以 git 配置为准。
+
 ---
 
 ## 数据口径
