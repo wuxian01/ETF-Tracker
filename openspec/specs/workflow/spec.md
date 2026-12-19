@@ -6,7 +6,12 @@
 
 ### Requirement: 本地提交
 
-助手 SHALL 在完成任务、审阅差异并通过检查后直接提交本次变更。Codex SHALL 使用仅本次命令生效的 Codex <codex@users.invalid> 作者与提交者身份，保留现有 Git 配置。
+助手 SHALL 在完成任务、审阅差异并通过检查后直接提交本次变更。助手 SHALL 沿用当前 Git 身份（wuxian01）作为主作者和提交者，保留现有 Git 配置。
+
+#### Scenario: Codex 参与提交
+- **WHEN** 本次变更由 Codex 参与完成
+- **THEN** 助手 SHALL 在提交信息末尾以空行分隔正文和署名区，确保 `Co-authored-by: Codex <codex@openai.com>` 恰好出现一次
+- **AND** 助手 SHALL 保留其他共同作者，并在提交后核对主作者和共同作者署名
 
 #### Scenario: 完成开发或文档更新
 - **WHEN** 变更通过测试和差异检查

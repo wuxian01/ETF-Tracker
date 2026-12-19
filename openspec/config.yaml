@@ -23,7 +23,8 @@ context: |
     本地开发环境配置（代理/VPN/shell 别名/个人机器端口）、临时排错记录、开发工作流工具说明等非产品内容，
     一律放 docs/ 独立文档或 .workbuddy 项目日志，禁止写入 README.md；详见 specs/documentation/spec.md。
     项目文档中同样不得出现 OpenSpec 自身的介绍与用法。
-  - 完成检查后默认直接提交本次改动，使用命令级 Codex <codex@users.invalid> 身份，不修改 Git 配置。
+  - 完成检查后默认直接提交本次改动，沿用当前 Git 身份（wuxian01）作为主作者和提交者，不修改 Git 配置。
+    Codex 参与的提交在正文后空一行，保留一条 Co-authored-by: Codex <codex@openai.com> 署名。
     尊重用户暂不提交的要求，推送、合并、改写历史或部署需明确授权。详见 specs/workflow/spec.md。
   - 目标为阿里云 ECS 单机部署，采集与查询分进程，共用持久化 SQLite WAL。使用 Asia/Shanghai 时间。
   - 渐进拆分 repositories 与 services，按交易日对齐，分版本汇总，标明覆盖率。后续按页迁移 Vue 3 + TypeScript。
