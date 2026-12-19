@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="252" viewBox="0 0 1120 252" role="img" aria-labelledby="title description">
+  <title id="title">ETF-Tracker</title>
+  <desc id="description">沪深 ETF 成交与申赎观察。右侧曲线为装饰示意。</desc>
+  <defs>
+    <linearGradient id="ink" x2="1" y2=".45">
+      <stop stop-color="#09192f"/><stop offset="1" stop-color="#103b58"/>
+    </linearGradient>
+    <linearGradient id="fill" x2="0" y2="1">
+      <stop stop-color="#58ead9" stop-opacity=".32"/><stop offset="1" stop-color="#58ead9" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="46" height="38" patternUnits="userSpaceOnUse">
+      <path d="M0 38V0H46" fill="none" stroke="#86c9ec" stroke-opacity=".23"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1120" height="252" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1120" height="252" fill="url(#ink)"/>
+    <path fill="url(#grid)" d="M506 0H1120V252H506Z"/>
+    <path d="M505 197L532 176 550 182 581 157 609 168 650 115 674 132 690 127 725 150 776 88 804 103 825 97 860 139 899 100 918 111 959 61 977 75 1012 45 1035 56 1060 36V252H505Z" fill="url(#fill)"/>
+    <path d="M505 163L556 174 611 147 660 152 710 122 765 138 815 102 863 117 904 132 941 107 987 125 1060 84" stroke="#76a9ff" fill="none" stroke-width="3" stroke-dasharray="6 7"/>
+    <path d="M505 197L532 176 550 182 581 157 609 168 650 115 674 132 690 127 725 150 776 88 804 103 825 97 860 139 899 100 918 111 959 61 977 75 1012 45 1035 56 1060 36" stroke="#5ef3d6" fill="none" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="1060" cy="36" r="16" fill="#5ef3d6" opacity=".19"/>
+    <circle cx="1060" cy="36" r="6" fill="#8fffe7"/>
+    <path d="M551 229v-13m23 13v-27m23 27v-20m23 20v-33m23 33v-48m23 48v-28m23 28v-21m23 21v-32m23 32v-19m23 19v-45m23 45v-63m23 63v-31m23 31v-41m23 41v-22m23 22v-18m23 18v-25m23 25v-38m23 38v-61m23 61v-29m23 29v-49m23 49v-59m23 59v-82m23 82v-45" stroke="#83c5ff" stroke-opacity=".35" stroke-width="12"/>
+    <g font-family="Arial, Helvetica, sans-serif">
+      <path d="M54 65V53m10 12V43m10 22V48m10 17V37" stroke="#5ef3d6" stroke-width="6"/>
+      <text x="104" y="62" font-size="17" letter-spacing="3" font-weight="bold" fill="#91ebdf">SHANGHAI / SHENZHEN</text>
+      <text x="49" y="146" font-size="76" letter-spacing="-3" font-weight="bold" fill="#f3f8ff">ETF-Tracker</text>
+      <text x="54" y="202" font-size="25" letter-spacing="3" fill="#c6dff3" font-family="PingFang SC, Microsoft YaHei, sans-serif">沪深 ETF 成交与申赎观察</text>
+    </g>
+  </g>
+</svg>

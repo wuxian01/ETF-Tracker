@@ -1,43 +1,23 @@
-<div align="center">
+<h1 align="center"><img src="docs/cover.svg" width="100%" alt="ETF-Tracker · 沪深 ETF 成交与申赎观察"></h1>
 
-# ETF-Tracker
+<p align="center">
+  跟踪中央汇金在基金年报中披露持有的 <b>23 只 ETF</b>，覆盖 <b>11 类指数</b>。
+</p>
 
-**中央汇金披露持仓 ETF 观察看板**
-
-23 只 ETF · 11 类指数 · 沪深两市
-
-[看板预览](#看板预览) · [快速开始](#快速开始) · [数据口径](#数据口径) · [阿里云部署](docs/deployment.md) · [Apache 2.0](LICENSE)
-
-</div>
-
-![持仓池综合成交看板，展示每日量额、分时成交和指数分布](docs/screenshots/pool.png)
-
-从基金定期报告中选出中央汇金持有的 ETF，跟踪它们在二级市场的成交情况，以及基金总份额的每日变化。数据保存在自己的 SQLite 数据库中，已有历史记录可离线查询。
-
-> [!IMPORTANT]
-> **看板能观察基金整体的变化，无法识别交易账户。** 持有人标签来自历史披露。净申赎金额是全体投资者的估算值，不能据此推断中央汇金当日买卖了多少。
+<p align="center">
+  <a href="#看板预览">看板预览</a>　·　<a href="#快速开始"><b>快速开始</b></a>　·　<a href="#数据口径">数据口径</a>　·　<a href="docs/deployment.md">阿里云部署 ↗</a>
+</p>
 
 ## 看板预览
 
-| 想了解什么 | 从哪里看 | 重点指标 |
-| --- | --- | --- |
-| 哪类指数的 ETF 成交放大了？ | 持仓池综合成交 | 日成交额、前五日均值、分指数占比 |
-| 单只基金的规模怎么变？ | ETF 份额与申赎 | 总份额、单位净值、近 5 日与 20 日净申赎 |
-| 数据更新到哪一天？ | 数据状态 | 最新行情日、采集目标日、任务结果 |
+先看哪些指数的成交额放大，再打开单只 ETF，比较份额变化与净申赎。点击截图可查看原图。
 
-<details>
-<summary><strong>查看单只 ETF 的份额、净值和净申赎</strong></summary>
+| [![持仓池综合成交](docs/screenshots/pool.png)](docs/screenshots/pool.png) | [![单只 ETF 份额和申赎](docs/screenshots/etf.png)](docs/screenshots/etf.png) | [![采集任务状态](docs/screenshots/status.png)](docs/screenshots/status.png) |
+| :---: | :---: | :---: |
+| **市场成交**<br>成交额与前五日均值 | **基金申赎**<br>份额、净值与净申赎 | **数据状态**<br>更新日期与失败记录 |
 
-![单只 ETF 详情](docs/screenshots/etf.png)
-
-</details>
-
-<details>
-<summary><strong>查看采集进度和失败记录</strong></summary>
-
-![数据状态](docs/screenshots/status.png)
-
-</details>
+> [!NOTE]
+> **成交放大，基金份额也可能不变。** 投资者之间买卖已有份额会产生成交额，但不会增加基金总份额。看板统计整只基金的变化，无法识别中央汇金的每日交易。
 
 ## 快速开始
 
@@ -55,7 +35,9 @@ python3.13 -m venv .venv
 
 打开 [本地看板](http://127.0.0.1:8000/)，先在「数据状态」检查采集结果。首日没有上一交易日份额，净申赎留空。仓库不包含预填数据库。
 
-### 日常使用
+<details>
+<summary><strong>日常命令</strong> · 盘后更新、历史补采、交易日历与分时行情</summary>
+
 
 在项目目录执行以下命令。请等当前采集结束后再开始下一项。
 
@@ -66,6 +48,8 @@ python3.13 -m venv .venv
 | 刷新交易日历 | `.venv/bin/python -m app calendar` |
 | 单独获取分钟线或行情快照 | `.venv/bin/python -m app minute` 或 `.venv/bin/python -m app quotes` |
 | 查看所有命令 | `.venv/bin/python -m app --help` |
+
+</details>
 
 **需要长期运行？** [阿里云 ECS 单机部署指南](docs/deployment.md) 包含持久化存储、后台服务、定时采集、访问控制和备份恢复。
 
@@ -85,7 +69,7 @@ python3.13 -m venv .venv
 | 分钟线与快照 | 东方财富，单独采集 | 页面成交额按亿元展示 |
 | 交易日历 | 新浪财经，失败时按工作日近似 | 日期 |
 
-### 解读历史数据时要注意
+### 历史数据的局限
 
 - 最新行情日只能说明行情进度。份额和净值可能稍后披露，请分别核对日期和有效天数。
 - 历史接口回溯范围可能变化。当前补采的净值按自然日回看，长区间可再依次运行 `navs`、`flow` 补充净值并重算。
@@ -94,8 +78,12 @@ python3.13 -m venv .venv
 
 ## 运行架构
 
-Python 采集进程通过 AKShare 获取数据，校验后写入 SQLite（WAL）。FastAPI 查询同一数据库，并提供原生 HTML、JavaScript 和 ECharts 页面。浏览器查询历史数据无需直接请求行情源。
+**采集和查询独立运行。** 采集进程通过 AKShare 获取行情、份额与净值，校验后写入本地 SQLite（WAL）。FastAPI 从同一数据库读取历史记录，再由浏览器用 ECharts 绘图。上游行情源暂时不可用时，仍可查询已保存的数据。
 
 [采集适配器](app/adapters/) · [净申赎计算](app/flows.py) · [查询接口](app/api/) · [核心测试](tests/test_core.py)
 
 运行 `.venv/bin/python -m pytest tests/ -q` 检查重复写入、交易日缺口、单位换算和窗口汇总。
+
+---
+
+<p align="center"><a href="LICENSE">Apache 2.0</a>　·　<a href="docs/deployment.md">部署与备份</a>　·　<a href="#看板预览">返回看板 ↑</a></p>
