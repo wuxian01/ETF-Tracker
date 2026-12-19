@@ -11,21 +11,30 @@
 
 ## 环境与命令
 
-- 虚拟环境在 `.venv`，所有 Python 命令用 `.venv/bin/python`。
+- 虚拟环境在 `.venv`，优先使用当前工作树的 `.venv/bin/python`。独立工作树可复用主工作树的解释器，保持数据目录隔离。
 - 初始化：`.venv/bin/python -m app init`
 - 采集：`daily` / `shares` / `backfill-shares N` / `navs` / `flow` / `minute`
 - 日更：`python -m app update`（交易日门禁 + 文件锁防重入）；补缺口：`python -m app catchup N`（幂等）
 - 服务：`python -m app serve`，默认只监听 `127.0.0.1:8000`，用 `ETF_HOST` / `PORT` 覆盖。
-- 测试：`.venv/bin/python -m pytest tests/ -q`（7 项）。
+- 测试：`.venv/bin/python -m pytest tests/ -q`。
 - 完整命令清单：`.venv/bin/python -m app --help`。
 
 ## 强制约定
 
-### 版本控制边界
+### Git 交付
 
-- 只修改工作区文件，**禁止** `git add` / `git commit` / `git push` 或任何改变 Git 历史与远程分支的操作。
-- 改动以未提交状态保留，由用户在 VSCode 中查看 diff 后自行决定提交。
-- 仅当用户**本次明确要求**"提交/推送"时才可执行。
+- 完成任务并通过检查后，默认在当前开发分支直接暂存和提交本次改动，无需逐次确认。用户要求仅分析或暂不提交时遵从用户要求。
+- 先检查工作树和暂存区，按文件或补丁选择改动。保留用户已有改动，不提交数据库、原始数据、日志、凭据或个人环境。
+- Codex 提交使用命令级身份 `git -c user.name=Codex -c user.email=codex@users.invalid commit`，同时设置作者和提交者，不修改用户 Git 配置。提交说明使用简短中文并标注类型。
+- 交付时报告分支、提交短哈希、验证结果及未完成项。用户明确授权后再推送、合并、改写历史或部署到服务器。
+
+### 架构与部署方向
+
+- 当前运行方式见项目概述。面向阿里云 ECS 单机部署，优先沿用 FastAPI、SQLite WAL 和现有采集命令。部署约定见 [云部署指南](docs/deployment.md)。
+- 逐步把 SQL 和来源去重移至 repositories，把日期对齐、覆盖率、统计口径归入 services。API 负责参数校验和返回结构。保留现有客户端兼容性。
+- 计划用 Vue 3、TypeScript 和 ECharts 按页面替换原生前端。首页取汇总，详情按需加载。新页面验收后再移除对应旧页面。
+- 采集独立于 Web 进程，单机串行写入。数据目录用 ETF_DATA_DIR 指向持久化磁盘，按 Asia/Shanghai 调度。结构变更要提供迁移、备份和恢复验证。
+- 优先修复跨来源重复、交易日错位和覆盖不足。按代码、交易日选有效值，按计算版本和有效池成分汇总。分开标注机构披露、基金份额和估算金额。
 
 ### README.md 准入
 

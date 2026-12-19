@@ -1,19 +1,29 @@
 ## Purpose
 
-约束 AI 助手的代码交付边界：只负责修改文件，版本控制操作交由用户在本地 IDE 中审阅后自行执行。
+助手在当前分支交付可追溯的本地提交，保留用户已有改动。
 
 ## Requirements
 
-### Requirement: 助手只改文件，不提交不推送
-AI 助手 SHALL 仅修改工作区文件，SHALL NOT 执行 `git add`、`git commit`、`git push` 或任何会改变 Git 历史与远程分支的操作。
+### Requirement: 本地提交
 
-每次改动后，变更 SHALL 以未提交的工作区修改形式保留，供用户在 VSCode 中查看 diff、确认内容后自行决定提交时机。
+助手 SHALL 在完成任务、审阅差异并通过检查后直接提交本次变更。Codex SHALL 使用仅本次命令生效的 Codex <codex@users.invalid> 作者与提交者身份，保留现有 Git 配置。
 
-#### Scenario: 完成一项代码改动
-- **WHEN** 助手完成任何文件修改（含代码、文档、规范文件）
-- **THEN** 助手 SHALL NOT 提交或推送，改动 SHALL 留在工作区
-- **AND** 助手 SHALL 在回复中说明改了哪些文件，便于用户在 VSCode 逐项审阅
+#### Scenario: 完成开发或文档更新
+- **WHEN** 变更通过测试和差异检查
+- **THEN** 助手 SHALL 只提交任务相关改动，报告分支、提交哈希与检查结果
 
-#### Scenario: 用户明确要求提交
-- **WHEN** 用户本次明确指示"提交"或"推送"
-- **THEN** 助手 MAY 执行对应的 Git 操作；用户未明确指示时一律不执行
+#### Scenario: 用户已有改动
+- **WHEN** 工作树或暂存区已有用户修改
+- **THEN** 助手 SHALL 保留这些修改，无法安全分离时说明冲突并暂停提交
+
+#### Scenario: 仅分析或暂不提交
+- **WHEN** 用户明确限制操作范围
+- **THEN** 助手 SHALL 遵守限制
+
+### Requirement: 远程操作与发布
+
+助手 SHALL 仅在用户明确授权的范围内推送、合并、改写历史或部署。
+
+#### Scenario: 用户要求提交
+- **WHEN** 用户仅要求提交
+- **THEN** 助手 SHALL 完成本地提交，保持远程分支及运行中的服务不变
