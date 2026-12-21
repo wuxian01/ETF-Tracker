@@ -239,3 +239,6 @@ data/.ingest.lock
 data/migration/
 
 TODO.md
+
+# 私有数据源验证原表及诊断清单
+data/source-check/
