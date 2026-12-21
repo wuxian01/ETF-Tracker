@@ -2,7 +2,7 @@
 
 **状态　已审核，分版实施**　｜　基线 `b89013f`　｜　首个实施版本 **v0.2.0**　｜　目标 **v1.0.0 阿里云单机运行**
 
-[架构决策](architecture.md) · [当前运行说明](../README.md) · [PostgreSQL 部署指南](deployment.md)
+[主线开发进度](progress.md) · [架构决策](architecture.md) · [当前运行说明](../README.md) · [PostgreSQL 部署指南](deployment.md)
 
 v1.0 的目标是让用户选定一个交易日，看到当时跟踪的 ETF、可核对的份额和成交变化、资金估算及截至当日已公开的机构持仓。页面要说清数据日期、缺口和来源。
 

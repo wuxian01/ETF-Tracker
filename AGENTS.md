@@ -32,6 +32,10 @@
 
 工具基线为 `@fission-ai/openspec@2.4.1`，使用当前 Node 用户环境安装。项目技能位于 `.agents/skills/`，更新时保留 Codex、CodeBuddy 和 verify 工作流。若 CLI 或技能缺失，先修复工具链，不退回无规范开发。历史核对见 [v0.1](openspec/changes/archive/2026-12-21-baseline-v0-1/verification.md) 和 [v0.2.0](openspec/changes/archive/2026-12-21-baseline-v0-2-0/verification.md)。
 
+## 主线进度维护
+
+每完成并验证一项主线任务，同步更新 [主线开发进度](docs/progress.md)。将对应项标为 `[x]`，在该项下方紧接一段「下一步」，写明下一项任务及预期成果。版本通过退出条件后再勾选版本、附验收依据，更新总览、阶段计数和下一项。已有的下一步说明随历史保留。主线结束时注明已全部完成。
+
 ## 强制约定
 
 ### 函数说明与关键代码注释
