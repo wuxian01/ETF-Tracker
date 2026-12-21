@@ -1,6 +1,6 @@
-# ETF-Tracker v0.2.0 · PostgreSQL 17
+# ETF-Tracker v0.2.1 · PostgreSQL 17
 
-[返回首页](../README.md) · [架构决策](architecture.md) · [验收记录](v0.2.0.md)
+[返回首页](../README.md) · [架构决策](architecture.md) · [v0.2.0 验收记录](v0.2.0.md)
 
 当前交付为 Docker Compose 单机开发环境。只在本机回环地址发布端口。阿里云 ECS 的生产配置仍需预发布演练。
 
@@ -36,7 +36,7 @@ docker compose logs --tail 60 migrate web
 docker compose exec -T db psql -U etf -d etf -c 'TABLE alembic_version'
 ```
 
-采集进程持有 PostgreSQL 会话锁。重复任务会显示 skipped。命令正常结束也可能有部分标的失败，请检查各步骤状态。日常暂停用 `docker compose stop`，重新启动用 `docker compose up -d --no-build web`。不要使用删除卷的选项。旧版 SQLite 文件只有旧程序会读取，v0.2.0 不导入或清理它。
+采集进程持有 PostgreSQL 会话锁。重复任务会显示 skipped。命令正常结束也可能有部分标的失败，请检查各步骤状态。日常暂停用 `docker compose stop`，重新启动用 `docker compose up -d --no-build web`。不要使用删除卷的选项。如需导入旧 SQLite 数据，请按 [历史迁移与恢复演练](history-migration.md) 使用独立候选库。正常启动不读取旧文件。
 
 ## 本地开发与测试
 

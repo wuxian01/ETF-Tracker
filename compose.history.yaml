@@ -1,0 +1,9 @@
+# 仅用于已批准的历史库切换。默认 compose.yaml 保持原连接。
+x-history: &history
+  environment:
+    DATABASE_URL: postgresql+psycopg://etf:${POSTGRES_PASSWORD:?请先配置 .env}@db:5432/${ETF_VERIFIED_DB:?请指定已验收库}
+
+services:
+  migrate: *history
+  web: *history
+  collector: *history

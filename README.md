@@ -21,7 +21,7 @@
 
 ## 快速开始
 
-**v0.2.0 · PostgreSQL 17**　使用 Docker Desktop 或 Linux Docker Engine 与 Compose v2。在当前版本的仓库根目录运行以下命令。首次构建和日历采集需要联网。
+**v0.2.1 · PostgreSQL 17**　使用 Docker Desktop 或 Linux Docker Engine 与 Compose v2。在当前版本的仓库根目录运行以下命令。首次构建和日历采集需要联网。
 
 ```bash
 # 首次生成开发密码，保留已存在的配置
@@ -34,7 +34,7 @@ docker compose run --rm collector init
 打开 [本地看板](http://127.0.0.1:18020/)。启动时先等待数据库就绪并运行 Alembic，再提供 Web 服务。`init` 只初始化跟踪池和交易日历。按需运行 `docker compose run --rm collector catchup 10` 拉取近期行情、份额及净值，然后在「数据状态」核对采集结果。
 
 > [!IMPORTANT]
-> 本版使用独立的 PostgreSQL 数据卷。旧 SQLite 文件不会自动导入或修改。原有用户请保留旧库与备份，历史导入计划在 v0.2.1 提供。
+> 本版使用独立的 PostgreSQL 数据卷。旧 SQLite 文件不会自动导入或修改。原有用户请保留旧库与备份，按 [历史迁移与恢复演练](docs/history-migration.md) 在独立库中验证。
 
 <details>
 <summary><strong>日常命令</strong> · 盘后更新、历史补采、交易日历与分时行情</summary>

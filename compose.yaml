@@ -1,7 +1,7 @@
 name: etf-tracker
 x-app: &app
   build: .
-  image: etf-tracker:0.2.0
+  image: etf-tracker:0.2.1
   environment:
     TZ: Asia/Shanghai
     ETF_HOST: 0.0.0.0

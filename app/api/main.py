@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
         engine.dispose()
 
 
-app = FastAPI(lifespan=lifespan, title="ETF-Tracker", version="0.2.0", description="国家队持仓 ETF 个人看板")
+app = FastAPI(lifespan=lifespan, title="ETF-Tracker", version="0.2.1", description="国家队持仓 ETF 个人看板")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 

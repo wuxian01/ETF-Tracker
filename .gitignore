@@ -234,3 +234,6 @@ data/.ingest.lock
 *.sqlite
 *.sqlite3
 .pytest_cache/
+
+# Private migration snapshots and reports
+data/migration/
