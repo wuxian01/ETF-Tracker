@@ -19,6 +19,19 @@
 - 测试：仅在独立的 TEST_DATABASE_URL（库名以 _test 结尾）上执行 `.venv/bin/python -m pytest tests/ -q`。
 - 完整命令清单：`.venv/bin/python -m app --help`。
 
+## OpenSpec 版本工作流（自 v0.2.1 起强制）
+
+所有版本，包括修复、重构、数据口径变更和部署变更，均使用本仓库的 spec-driven 工作流。以 `openspec/specs/` 记录已交付行为，以 `openspec/changes/<name>/` 记录拟议变更。路线图用于排期。历史补录不能当作跳过流程的先例。
+
+1. **定位**　先执行 `openspec list --json` 和 `openspec list --specs`，确认当前工作树和相关规范。查看 `.agents/skills/openspec/SKILL.md`，按阶段读取对应技能。需求不清先 explore。复用已有变更，不重复建单。
+2. **提案**　用 openspec-propose 创建带版本号和主题的变更。按 CLI 指令生成 proposal.md、design.md、specs/ 下的增量及 tasks.md。明确验收、排除项、依赖和回滚方案。执行 `openspec status --change <name> --json` 及 `openspec validate <name> --type change --strict`。
+3. **审核**　向用户展示变更路径、方案和风险，等待对该具体方案的明确批准后再改业务代码。已有明确批准时记录范围即可。使用 openspec-update-change 处理范围变更。不得自行代签。
+4. **实施**　使用 openspec-apply-change，读取 `openspec instructions apply --change <name> --json` 的上下文。按 tasks.md 顺序逐项实施并验证，只勾选已完成项。保留审批依据和变更记录。
+5. **验证**　强制使用 openspec-verify-change。核对任务完整性、场景正确性和设计一致性，运行隔离 PostgreSQL 测试与专项验收。在该变更的 verification.md 中记录版本、审核依据、需求与测试映射、实际命令、结果、未覆盖项和回退说明。运行 `openspec validate --all --strict`。有阻塞项保持活动状态。
+6. **归档**　用 openspec-archive-change 评估增量并同步正式规范，需要时调用 openspec-sync-specs。先核实任务全完成，避免同一增量重复同步。确认归档目录和正式规范内容，再执行 `openspec validate --all --strict`、`openspec validate --archived --strict` 和 `git diff --check`。禁止跳过校验。最后按 Git 约定提交，报告版本、验证结果、归档位置及提交号。
+
+工具基线为 `@fission-ai/openspec@2.4.1`，使用当前 Node 用户环境安装。项目技能位于 `.agents/skills/`，更新时保留 Codex、CodeBuddy 和 verify 工作流。若 CLI 或技能缺失，先修复工具链，不退回无规范开发。历史核对见 [v0.1](openspec/changes/archive/2026-12-21-baseline-v0-1/verification.md) 和 [v0.2.0](openspec/changes/archive/2026-12-21-baseline-v0-2-0/verification.md)。
+
 ## 强制约定
 
 ### Git 交付

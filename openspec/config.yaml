@@ -33,3 +33,21 @@ context: |
   - 涨红跌绿（中国习惯），页面金额按亿展示，成交量按万手
   - 改动后须运行 .venv/bin/python -m pytest tests/ -q
   - 日更用 python -m app update，补缺口用 python -m app catchup N
+skillsScope: project
+
+rules:
+  proposal:
+    - 写明目标版本、现状证据、范围、排除项、受影响能力、验收标准和需要用户决定的事项。
+  design:
+    - 写明接口及数据兼容性、备选方案、风险和回退路径。涉及数据时说明备份、隔离及对账。
+  specs:
+    - 每条需求写出可观察结果，按适用范围覆盖正常、空值和异常场景。修改需求必须保留原有场景或明确调整其行为。
+  tasks:
+    - 使用编号复选框按依赖拆分实现和验收，每项关联能力及可复现的验证方式。
+operations:
+  apply:
+    guidance:
+      - 从 v0.2.1 起必须先有用户对该变更方案的明确批准，逐项验证后才勾选任务。扩大范围先更新方案并审核。
+  archive:
+    guidance:
+      - 完成 verify 工作流，将场景、测试、结果和限制写入变更目录 verification.md。未完成或关键验证失败不得归档。
