@@ -1,16 +1,18 @@
 """核心不变量测试：幂等写入、净申赎计算、缺日留空、查询层单位一致。"""
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
-from app import store, writers
+from app import writers
 from app.flows import flow_summaries, window_sum
 from app.ingest import validate
 
 
 @pytest.fixture()
-def conn():
-    c = store.connect(":memory:")
+def conn(pg_engine):
+    c = pg_engine.connect()
     writers.upsert_instruments(c, [
         {"code": "510300", "name": "沪深300ETF", "market": "SH", "index_name": "沪深300", "in_pool": 1},
         {"code": "159919", "name": "沪深300ETF嘉实", "market": "SZ", "index_name": "沪深300", "in_pool": 1},
@@ -24,19 +26,19 @@ def test_upsert_bar_is_idempotent(conn):
            "volume": 1000.0, "amount": 405000.0}
     writers.upsert_bars(conn, "510300", "1d", [bar], source="test")
     writers.upsert_bars(conn, "510300", "1d", [bar], source="test")
-    assert conn.execute("SELECT COUNT(*) FROM bar WHERE code='510300' AND freq='1d'").fetchone()[0] == 1
+    assert conn.exec_driver_sql("SELECT COUNT(*) FROM bar WHERE code='510300' AND freq='1d'").fetchone()[0] == 1
 
     writers.upsert_bars(conn, "510300", "1d", [dict(bar, close=4.06)], source="test")
-    r = conn.execute("SELECT close FROM bar WHERE code='510300' AND freq='1d'").fetchone()
-    assert r["close"] == 4.06
-    assert conn.execute("SELECT COUNT(*) FROM bar WHERE code='510300'").fetchone()[0] == 1
+    r = conn.exec_driver_sql("SELECT close FROM bar WHERE code='510300' AND freq='1d'").fetchone()
+    assert r[0] == Decimal("4.06")
+    assert conn.exec_driver_sql("SELECT COUNT(*) FROM bar WHERE code='510300'").fetchone()[0] == 1
 
 
 def test_upsert_share_is_idempotent_and_null_rejected_by_validation(conn):
     row = {"trade_date": "2026-12-08", "shares": 1e10}
     writers.upsert_shares(conn, "510300", [row], source="sse", batch_id="t1")
     writers.upsert_shares(conn, "510300", [row], source="sse", batch_id="t2")
-    assert conn.execute("SELECT COUNT(*) FROM share_daily WHERE code='510300'").fetchone()[0] == 1
+    assert conn.exec_driver_sql("SELECT COUNT(*) FROM share_daily WHERE code='510300'").fetchone()[0] == 1
     r = validate.check_shares([("510300", {"trade_date": "2026-12-09", "shares": None})])
     assert len(r["rejected"]) == 1
 
@@ -68,8 +70,8 @@ def test_flow_leaves_gap_uncovered(conn):
     writers.upsert_shares(conn, "510300", [{"trade_date": "2026-12-07", "shares": 1.05e8}], "sse", "b3")
     writers.upsert_navs(conn, "510300", [{"trade_date": "2026-12-07", "nav": 2.0}], "eastmoney", "b3")
     out2 = compute_flow_for_code(conn, "510300")
-    assert out2[1]["cover"] == 1 and abs(out2[1]["flow"] - 1e7) < 1e-6
-    assert out2[2]["cover"] == 1 and abs(out2[2]["flow"] - 1e7) < 1e-6
+    assert out2[1]["cover"] == 1 and out2[1]["flow"] == 10_000_000
+    assert out2[2]["cover"] == 1 and out2[2]["flow"] == 10_000_000
 
 
 def test_check_bars_rejects_unit_error_and_future_date():

@@ -21,19 +21,20 @@
 
 ## 快速开始
 
-在 macOS 或 Linux 上准备 Git 和 Python 3.13。首次采集需要联网，耗时取决于上游响应。
+**v0.2.0 · PostgreSQL 17**　使用 Docker Desktop 或 Linux Docker Engine 与 Compose v2。在当前版本的仓库根目录运行以下命令。首次构建和日历采集需要联网。
 
 ```bash
-git clone https://github.com/wuxian01/ETF-Tracker.git
-cd ETF-Tracker
-python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m app init
-.venv/bin/python -m app catchup 10
-.venv/bin/python -m app serve
+# 首次生成开发密码，保留已存在的配置
+test -f .env || (umask 077 && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env)
+docker compose build web
+docker compose up -d --no-build web
+docker compose run --rm collector init
 ```
 
-打开 [本地看板](http://127.0.0.1:8000/)，先在「数据状态」检查采集结果。首日没有上一交易日份额，净申赎留空。仓库不包含预填数据库。
+打开 [本地看板](http://127.0.0.1:18020/)。启动时先等待数据库就绪并运行 Alembic，再提供 Web 服务。`init` 只初始化跟踪池和交易日历。按需运行 `docker compose run --rm collector catchup 10` 拉取近期行情、份额及净值，然后在「数据状态」核对采集结果。
+
+> [!IMPORTANT]
+> 本版使用独立的 PostgreSQL 数据卷。旧 SQLite 文件不会自动导入或修改。原有用户请保留旧库与备份，历史导入计划在 v0.2.1 提供。
 
 <details>
 <summary><strong>日常命令</strong> · 盘后更新、历史补采、交易日历与分时行情</summary>
@@ -43,11 +44,11 @@ python3.13 -m venv .venv
 
 | 用途 | 命令 |
 | --- | --- |
-| 盘后更新日线、份额、净值和净申赎 | `.venv/bin/python -m app update` |
-| 回补最近 30 个交易日的份额及相关数据 | `.venv/bin/python -m app catchup 30` |
-| 刷新交易日历 | `.venv/bin/python -m app calendar` |
-| 单独获取分钟线或行情快照 | `.venv/bin/python -m app minute` 或 `.venv/bin/python -m app quotes` |
-| 查看所有命令 | `.venv/bin/python -m app --help` |
+| 盘后更新日线、份额、净值和净申赎 | `docker compose run --rm collector update` |
+| 回补最近 30 个交易日的份额及相关数据 | `docker compose run --rm collector catchup 30` |
+| 刷新交易日历 | `docker compose run --rm collector calendar` |
+| 单独获取分钟线或行情快照 | `docker compose run --rm collector minute` 或 `docker compose run --rm collector quotes` |
+| 查看所有命令 | `docker compose run --rm collector --help` |
 
 </details>
 
@@ -78,11 +79,11 @@ python3.13 -m venv .venv
 
 ## 运行架构
 
-**采集和查询独立运行。** 采集进程通过 AKShare 获取行情、份额与净值，校验后写入本地 SQLite（WAL）。FastAPI 从同一数据库读取历史记录，再由浏览器用 ECharts 绘图。上游行情源暂时不可用时，仍可查询已保存的数据。
+**采集和查询独立运行。** 采集进程通过 AKShare 获取行情、份额与净值，校验后写入PostgreSQL 17。FastAPI 从同一数据库读取历史记录，再由浏览器用 ECharts 绘图。上游行情源暂时不可用时，仍可查询已保存的数据。
 
 [采集适配器](app/adapters/) · [净申赎计算](app/flows.py) · [查询接口](app/api/) · [核心测试](tests/test_core.py)
 
-运行 `.venv/bin/python -m pytest tests/ -q` 检查重复写入、交易日缺口、单位换算和窗口汇总。
+按[隔离库测试说明](docs/deployment.md#本地开发与测试)运行测试，检查重复写入、交易日缺口、单位换算和窗口汇总。
 
 ---
 

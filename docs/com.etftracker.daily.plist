@@ -6,13 +6,16 @@
     <string>com.etftracker.daily</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker/.venv/bin/python</string>
-        <string>-m</string>
-        <string>app</string>
+        <string>/usr/local/bin/docker</string>
+        <string>compose</string>
+        <string>run</string>
+        <string>--rm</string>
+        <string>-T</string>
+        <string>collector</string>
         <string>update</string>
     </array>
     <key>WorkingDirectory</key>
-    <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker</string>
+    <string>/absolute/path/to/ETF-Tracker</string>
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key>
@@ -21,9 +24,9 @@
         <integer>0</integer>
     </dict>
     <key>StandardOutPath</key>
-    <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker/data/launchd.out.log</string>
+    <string>/absolute/path/to/ETF-Tracker/launchd.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/xiaohe/WorkBuddy/A股量化/ETF-Tracker/data/launchd.err.log</string>
+    <string>/absolute/path/to/ETF-Tracker/launchd.err.log</string>
     <key>RunAtLoad</key>
     <false/>
 </dict>

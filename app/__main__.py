@@ -1,17 +1,17 @@
 """命令行入口。
 
 用法：
-  python -m app init                 初始化：建表、写持仓池、刷新日历
+  python -m app init                 初始化：写持仓池、刷新日历
   python -m app calendar             刷新交易日历
   python -m app daily                采集日线（持仓池）
   python -m app minute               采集分钟线（持仓池，仅东财源）
   python -m app quotes               采集盘中快照
   python -m app shares [YYYY-MM-DD]  采集份额（默认最近完整交易日）
-  python -m app backfill-shares [N]  回补沪市份额历史 N 个交易日（默认 120）
+  python -m app backfill-shares [N]  回补沪深份额历史 N 个交易日（默认 120）
   python -m app navs                 采集单位净值
   python -m app flow                 重算净申赎
   python -m app all                  顺序执行 daily / shares / navs / flow（盘后）
-  python -m app update [--force]     盘后一键更新（交易日门禁 + 全部步骤，带文件锁）
+  python -m app update [--force]     盘后一键更新（交易日门禁 + 全部步骤，带数据库锁）
   python -m app catchup [N]          回补最近 N 个交易日的份额/净值/申赎（默认 30）
   python -m app serve [--port N]     启动 FastAPI 服务
                                      默认 127.0.0.1:8000；部署时可用
@@ -20,36 +20,16 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import logging
 import os
 import sys
-from contextlib import contextmanager
-from pathlib import Path
 
 from . import config, store
 
 
 def _print(title: str, result: dict) -> None:
     print(f"[{title}] " + json.dumps(result, ensure_ascii=False, default=str))
-
-
-@contextmanager
-def _single_instance():
-    """文件锁：防止定时重入或多个采集进程同时写库。锁常驻到进程结束。"""
-    config.ensure_dirs()
-    path = config.DATA_DIR / ".ingest.lock"
-    fh = path.open("w")
-    try:
-        try:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        yield True
-    finally:
-        fh.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,8 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     from .ingest import jobs
     from . import calendar as cal
 
-    conn = store.connect()
-    try:
+    with store.connect() as conn, store.collection_lock(conn) as acquired:
+        if not acquired:
+            _print(args.command, {"status": "skipped", "reason": "已有采集进程在运行"})
+            return 0
         if args.command == "init":
             n = jobs.sync_instruments(conn)
             c = cal.refresh_calendar(conn)
@@ -107,20 +89,10 @@ def main(argv: list[str] | None = None) -> int:
             _print("navs", jobs.ingest_navs(conn))
             _print("recompute_flow", jobs.recompute(conn))
         elif args.command == "update":
-            with _single_instance() as acquired:
-                if not acquired:
-                    _print("daily_update", {"status": "skipped", "reason": "已有采集进程在运行"})
-                else:
-                    _print("daily_update", jobs.daily_update(conn, force=args.force))
+            _print("daily_update", jobs.daily_update(conn, force=args.force))
         elif args.command == "catchup":
-            with _single_instance() as acquired:
-                if not acquired:
-                    _print("catchup", {"status": "skipped", "reason": "已有采集进程在运行"})
-                else:
-                    days = int(args.arg) if args.arg else 30
-                    _print("catchup", jobs.catchup(conn, days))
-    finally:
-        conn.close()
+            days = int(args.arg) if args.arg else 30
+            _print("catchup", jobs.catchup(conn, days))
     return 0
 
 

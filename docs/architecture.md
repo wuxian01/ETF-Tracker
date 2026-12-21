@@ -1,8 +1,8 @@
 # ETF-Tracker 架构决策
 
-**设计稿，待审核** · [分版本实施计划](roadmap.md) · [当前部署方式](deployment.md)
+**v0.2.0 基线与后续设计** · [分版本实施计划](roadmap.md) · [当前部署方式](deployment.md)
 
-现有版本仍使用 SQLite WAL。自 v0.2.0 起，目标运行库统一为 PostgreSQL，SQLite 仅作为 v0.2.1 只读迁移来源和旧版本回退依据。本文描述目标，不能代替当前运行手册。
+v0.2.0 运行库已切换到 PostgreSQL，SQLite 仅作为 v0.2.1 只读迁移来源和旧版本回退依据。后续分权与 ECS 拓扑属于上线目标，开发环境见运行手册。
 
 ## 部署与进程
 
@@ -13,7 +13,7 @@
 ```
 
 - 保留 Python 3.13 模块化单体。Web 和采集共享应用代码与数据库，分别运行。迁移为独立的一次性任务，Web 请求不建表、不抓行情。
-- 开发和 ECS 使用 Docker Compose，建议 PostgreSQL 17 作为首个验证版本，实际镜像版本在 v0.2.0 锁定。开发允许仅本机连接，生产由内部网络访问数据库。数据库、原始数据和备份各自独立持久化。
+- 开发和 ECS 使用 Docker Compose，PostgreSQL 17 镜像按摘要锁定。开发允许仅本机连接，生产由内部网络访问数据库。数据库、原始数据和备份各自独立持久化。
 - 先用同一镜像提供 Web 和采集命令。宿主机 systemd timer 按 Asia/Shanghai 触发一次性采集容器。只保留一个调度入口。数据库健康后执行迁移，成功后再启动应用。
 - 当前原生前端随 FastAPI 运行。v0.4 起逐页迁移至 Vue 3、TypeScript、ECharts，静态产物交给 Nginx。待旧页面等价验收通过再删除对应资源。
 - 初期单台 ECS 自建 PostgreSQL。监测 CPU、内存、磁盘增长、等待锁、查询耗时及恢复时间后决定是否采用 RDS、分区或缓存。单机仍存在单点故障。
@@ -22,7 +22,7 @@
 
 | 位置 | v0.2.0 责任 |
 | --- | --- |
-| `app/config.py` | 从环境读取 DATABASE_URL，缺失时明确报错。ETF_DATA_DIR 仅管理原始文件和本地运行产物。禁止回落到 SQLite |
+| `app/config.py`、`app/store.py` | 从环境读取 DATABASE_URL，缺失时明确报错。ETF_DATA_DIR 仅管理原始文件和本地运行产物。禁止回落到 SQLite |
 | `app/store.py` | SQLAlchemy 2.x Core + Psycopg 3，同步连接池、连接回收、显式事务。每进程独立建池，按请求或作业借还连接 |
 | `migrations/` | Alembic 管理结构版本。升级由单独命令执行，禁止每次连接重复执行 DDL |
 | `app/writers.py` | PostgreSQL 冲突更新、批量写入和 RETURNING。移除 SQLite 问号参数、INSERT OR REPLACE 和 lastrowid |
@@ -33,7 +33,7 @@
 
 ## 关系模型与精度
 
-首版只映射已有 12 张表。先保留 `bar` 的频率维度，后续按真实数据量评估拆表。
+首版只映射已有 11 张表。先保留 `bar` 的频率维度，后续按真实数据量评估拆表。
 
 | 表 | 关键约束与迁移注意点 |
 | --- | --- |

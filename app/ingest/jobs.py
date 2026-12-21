@@ -2,10 +2,10 @@
 拉取 → 落原始 → 校验 → 事务 upsert → 记录状态。失败不用旧值覆盖，不补零。"""
 from __future__ import annotations
 
-import json
 import logging
-import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
+
+from sqlalchemy import Connection
 
 from .. import config, raw_store, store, writers
 from ..adapters import market, shares as shares_adapter
@@ -22,7 +22,7 @@ def _fmt(d: date) -> str:
 
 # ---------------- 基础数据 ----------------
 
-def sync_instruments(conn: sqlite3.Connection) -> int:
+def sync_instruments(conn: Connection) -> int:
     """把持仓池写入 instrument 表。"""
     rows = []
     for code, m in config.POOL.items():
@@ -37,7 +37,7 @@ def sync_instruments(conn: sqlite3.Connection) -> int:
 
 # ---------------- 日线 ----------------
 
-def ingest_daily_bars(conn: sqlite3.Connection, codes: list[str] | None = None, lookback_days: int = 30) -> dict:
+def ingest_daily_bars(conn: Connection, codes: list[str] | None = None, lookback_days: int = 30) -> dict:
     """日线：全量拉取（新浪返回全部历史），按 lookback_days 限制入库范围。"""
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
@@ -77,7 +77,7 @@ def ingest_daily_bars(conn: sqlite3.Connection, codes: list[str] | None = None, 
 
 # ---------------- 分钟线 ----------------
 
-def ingest_minute_bars(conn: sqlite3.Connection, codes: list[str] | None = None) -> dict:
+def ingest_minute_bars(conn: Connection, codes: list[str] | None = None) -> dict:
     """分钟线：仅东财源，近 5 个交易日。限流时立即停止，整轮标 failed。"""
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
@@ -103,13 +103,13 @@ def ingest_minute_bars(conn: sqlite3.Connection, codes: list[str] | None = None)
         writers.finish_run(conn, run_id, status, total, "；".join(errors)[:500] if errors else None)
     # 滚动清理
     with store.transaction(conn):
-        conn.execute("DELETE FROM bar WHERE freq='1m' AND ts < ?", (cutoff,))
+        conn.exec_driver_sql("DELETE FROM bar WHERE freq='1m' AND ts < %s", (cutoff,))
     return {"status": status, "rows": total, "errors": errors}
 
 
 # ---------------- 快照 ----------------
 
-def ingest_quotes(conn: sqlite3.Connection, codes: list[str] | None = None) -> dict:
+def ingest_quotes(conn: Connection, codes: list[str] | None = None) -> dict:
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "quotes", date.today().isoformat(), "eastmoney", batch)
@@ -131,8 +131,8 @@ def ingest_quotes(conn: sqlite3.Connection, codes: list[str] | None = None) -> d
 
 # ---------------- 份额 ----------------
 
-def ingest_shares(conn: sqlite3.Connection, target_date: str | None = None, codes: list[str] | None = None) -> dict:
-    """按目标交易日拉份额。沪市可回溯；深市仅当日。"""
+def ingest_shares(conn: Connection, target_date: str | None = None, codes: list[str] | None = None) -> dict:
+    """按目标交易日拉份额。沪深均按目标交易日查询。"""
     codes = codes or config.pool_codes()
     target = target_date or last_completed_trading_day(conn)
     batch = store.new_batch_id()
@@ -168,7 +168,7 @@ def ingest_shares(conn: sqlite3.Connection, target_date: str | None = None, code
         return {"status": "failed", "rows": 0}
 
 
-def backfill_shares(conn: sqlite3.Connection, days: int = 120) -> dict:
+def backfill_shares(conn: Connection, days: int = 120) -> dict:
     """回补沪深份额历史。沪市 sse(date)、深市深交所日频接口，均可按目标日回溯。"""
     dates = recent_trading_days(conn, days)
     done, skipped, total_rows = 0, 0, 0
@@ -184,7 +184,7 @@ def backfill_shares(conn: sqlite3.Connection, days: int = 120) -> dict:
 
 # ---------------- 净值 ----------------
 
-def ingest_navs(conn: sqlite3.Connection, codes: list[str] | None = None, lookback_days: int = 400) -> dict:
+def ingest_navs(conn: Connection, codes: list[str] | None = None, lookback_days: int = 400) -> dict:
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
     target = last_completed_trading_day(conn)
@@ -215,7 +215,7 @@ def ingest_navs(conn: sqlite3.Connection, codes: list[str] | None = None, lookba
 
 # ---------------- 重算 ----------------
 
-def recompute(conn: sqlite3.Connection) -> dict:
+def recompute(conn: Connection) -> dict:
     result = recompute_flow(conn)
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "recompute_flow", last_completed_trading_day(conn), "derived", batch)
@@ -226,12 +226,12 @@ def recompute(conn: sqlite3.Connection) -> dict:
 
 # ---------------- 日更编排 ----------------
 
-def _is_open(conn: sqlite3.Connection, d: str) -> bool:
+def _is_open(conn: Connection, d: str) -> bool:
     """目标日是否为交易日；日历缺覆盖时按工作日近似。"""
     return is_trading_day(conn, date.fromisoformat(d))
 
 
-def daily_update(conn: sqlite3.Connection, force: bool = False) -> dict:
+def daily_update(conn: Connection, force: bool = False) -> dict:
     """盘后一键更新：交易日门禁 → 日线 → 份额 → 净值(增量) → 净申赎重算。
 
     非交易日直接跳过，不产生子任务的 ingest_run；force=True 用于补跑历史日。
@@ -260,7 +260,7 @@ def daily_update(conn: sqlite3.Connection, force: bool = False) -> dict:
     return {"target": target, "status": status, "steps": steps}
 
 
-def catchup(conn: sqlite3.Connection, days: int = 30) -> dict:
+def catchup(conn: Connection, days: int = 30) -> dict:
     """缺口补采：按交易日回看 days 天，重跑日线/份额/净值/申赎。
 
     日线按自然日回看（days 个交易日约需 days*1.5+7 个自然日），

@@ -6,7 +6,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("ETF_DATA_DIR", ROOT / "data"))
-DB_PATH = Path(os.environ.get("ETF_DB_PATH", DATA_DIR / "etf.db"))
 RAW_DIR = Path(os.environ.get("ETF_RAW_DIR", DATA_DIR / "raw"))
 
 # 分钟线滚动保留的交易日数（技术方案首版建议 90，先实测再调整）

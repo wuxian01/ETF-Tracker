@@ -1,8 +1,11 @@
 """交易日历：优先使用 akshare 的沪深交易日历，不可用时退化为工作日近似并明确标注。"""
 from __future__ import annotations
 
-import sqlite3
 from datetime import date, datetime, timedelta
+
+from sqlalchemy import Connection
+
+from .store import query
 
 from . import store, writers
 
@@ -16,7 +19,7 @@ def _weekday_dates(start: date, end: date) -> list[tuple[str, int]]:
     return out
 
 
-def refresh_calendar(conn: sqlite3.Connection) -> dict:
+def refresh_calendar(conn: Connection) -> dict:
     """刷新交易日历。返回 {source, days, approximate}。"""
     today = date.today()
     start, end = today - timedelta(days=400), today + timedelta(days=60)
@@ -43,21 +46,19 @@ def refresh_calendar(conn: sqlite3.Connection) -> dict:
     return {"source": source, "days": len(rows), "approximate": approximate}
 
 
-def is_trading_day(conn: sqlite3.Connection, d: date | None = None) -> bool:
+def is_trading_day(conn: Connection, d: date | None = None) -> bool:
     d = d or date.today()
-    row = conn.execute(
-        "SELECT is_open FROM trading_calendar WHERE market='SH' AND trade_date=?", (d.isoformat(),)).fetchone()
+    row = query(conn, "SELECT is_open FROM trading_calendar WHERE market='SH' AND trade_date=%s", (d.isoformat(),)).fetchone()
     if row is None:
         # 日历未覆盖该日期：按工作日近似
         return d.weekday() < 5
     return bool(row["is_open"])
 
 
-def recent_trading_days(conn: sqlite3.Connection, n: int, end: date | None = None) -> list[str]:
+def recent_trading_days(conn: Connection, n: int, end: date | None = None) -> list[str]:
     """最近 n 个交易日（含 end 当天若为交易日），升序。"""
     end = end or date.today()
-    rows = conn.execute(
-        "SELECT trade_date FROM trading_calendar WHERE market='SH' AND is_open=1 AND trade_date<=? ORDER BY trade_date DESC LIMIT ?",
+    rows = query(conn, "SELECT trade_date::text AS trade_date FROM trading_calendar WHERE market='SH' AND is_open=1 AND trade_date<=%s ORDER BY trade_date DESC LIMIT %s",
         (end.isoformat(), n)).fetchall()
     dates = [r["trade_date"] for r in rows][::-1]
     if len(dates) < n:
@@ -70,14 +71,13 @@ def recent_trading_days(conn: sqlite3.Connection, n: int, end: date | None = Non
     return dates
 
 
-def prev_trading_day(conn: sqlite3.Connection, d: str) -> str | None:
-    row = conn.execute(
-        "SELECT trade_date FROM trading_calendar WHERE market='SH' AND is_open=1 AND trade_date<? ORDER BY trade_date DESC LIMIT 1",
+def prev_trading_day(conn: Connection, d: str) -> str | None:
+    row = query(conn, "SELECT trade_date::text AS trade_date FROM trading_calendar WHERE market='SH' AND is_open=1 AND trade_date<%s ORDER BY trade_date DESC LIMIT 1",
         (d,)).fetchone()
     return row["trade_date"] if row else None
 
 
-def last_completed_trading_day(conn: sqlite3.Connection) -> str:
+def last_completed_trading_day(conn: Connection) -> str:
     """最近一个已收盘的交易日：交易日 15:00 前算前一交易日。"""
     now = datetime.now()
     today = now.date()

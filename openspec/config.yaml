@@ -5,7 +5,7 @@ context: |
   All artifacts must be written in zh.
   Keep OpenSpec structural headings and SHALL/MUST keywords in English.
 
-  Project: ETF-Tracker — ETF 看板（当前运行栈为 FastAPI + SQLite WAL + 原生 HTML/JS/ECharts 模块化单体）。
+  Project: ETF-Tracker — ETF 看板（当前运行栈为 FastAPI + PostgreSQL 17 + 原生 HTML/JS/ECharts 模块化单体）。
   单人维护的个人项目，追踪中央汇金披露持仓的 23 只 ETF。
 
   核心口径（改动数据源或计算逻辑前必须核对）：
@@ -27,7 +27,7 @@ context: |
     Codex 参与的提交在正文后空一行，保留一条 Co-authored-by: Codex <codex@openai.com> 署名。
     尊重用户暂不提交的要求，推送、合并、改写历史或部署需明确授权。详见 specs/workflow/spec.md。
   - 按 docs/roadmap.md 和 docs/architecture.md 分版本实施。阿里云 ECS 单机部署，采集与查询分进程，使用 Asia/Shanghai 时间。
-  - v0.2.0 目标运行库为 PostgreSQL，使用 SQLAlchemy Core、Psycopg 3、Alembic 和 Docker Compose，真库隔离测试。
+  - v0.2.0 运行库为 PostgreSQL，使用 SQLAlchemy Core、Psycopg 3、Alembic 和 Docker Compose，真库隔离测试。
   - v0.2.1 只读导入 SQLite 备份，单独对账与恢复验证，不长期维护双数据库。
   - 渐进拆分 repositories 与 services，按交易日对齐，分版本汇总，标明覆盖率。后续按页迁移 Vue 3 + TypeScript。
   - 涨红跌绿（中国习惯），页面金额按亿展示，成交量按万手

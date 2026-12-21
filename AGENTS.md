@@ -5,18 +5,18 @@
 ## 项目概述
 
 - ETF-Tracker：中央汇金（国家队）持仓 ETF 看板，单人维护的个人数据工具。
-- 当前运行栈：Python 3.13 + FastAPI + SQLite（WAL）+ 原生 HTML/JS + ECharts，模块化单体。
+- 当前运行栈：Python 3.13 + FastAPI + PostgreSQL 17+ 原生 HTML/JS + ECharts，模块化单体。
 - 无微服务、无前端构建系统；采集与查询是两个进程、同一代码库。
 - 持仓池：汇金投资 21 只 + 汇金资管 15 只，合并去重 23 只，11 类跟踪指数。
 
 ## 环境与命令
 
 - 虚拟环境在 `.venv`，优先使用当前工作树的 `.venv/bin/python`。独立工作树可复用主工作树的解释器，保持数据目录隔离。
-- 初始化：`.venv/bin/python -m app init`
+- 初始化：先配置 DATABASE_URL，执行 `.venv/bin/python -m alembic upgrade head`，再执行 `.venv/bin/python -m app init`
 - 采集：`daily` / `shares` / `backfill-shares N` / `navs` / `flow` / `minute`
-- 日更：`python -m app update`（交易日门禁 + 文件锁防重入）；补缺口：`python -m app catchup N`（幂等）
+- 日更：`python -m app update`（交易日门禁 + 数据库会话锁防重入）；补缺口：`python -m app catchup N`（幂等）
 - 服务：`python -m app serve`，默认只监听 `127.0.0.1:8000`，用 `ETF_HOST` / `PORT` 覆盖。
-- 测试：`.venv/bin/python -m pytest tests/ -q`。
+- 测试：仅在独立的 TEST_DATABASE_URL（库名以 _test 结尾）上执行 `.venv/bin/python -m pytest tests/ -q`。
 - 完整命令清单：`.venv/bin/python -m app --help`。
 
 ## 强制约定
@@ -31,8 +31,8 @@
 
 ### 架构与部署方向
 
-- 按 [开发计划](docs/roadmap.md) 分版本实施，目标见 [架构决策](docs/architecture.md)。当前 [部署指南](docs/deployment.md) 适用于 SQLite 版本。
-- v0.2.0 目标为 PostgreSQL + SQLAlchemy Core + Psycopg 3 + Alembic + Docker Compose。真实 PostgreSQL 隔离库验收，禁止自动回落 SQLite。v0.2.1 单独进行只读历史导入、对账和恢复演练。
+- 按 [开发计划](docs/roadmap.md) 分版本实施，目标见 [架构决策](docs/architecture.md)。当前 [部署指南](docs/deployment.md) 适用于 PostgreSQL 版本。
+- v0.2.0 使用 PostgreSQL + SQLAlchemy Core + Psycopg 3 + Alembic + Docker Compose。真实 PostgreSQL 隔离库验收，禁止自动回落 SQLite。v0.2.1 单独进行只读历史导入、对账和恢复演练。
 - 逐步把 SQL 和来源去重移至 repositories，把日期对齐、覆盖率、统计口径归入 services。API 负责参数校验和返回结构。保留现有客户端兼容性。
 - 计划用 Vue 3、TypeScript 和 ECharts 按页面替换原生前端。首页取汇总，详情按需加载。新页面验收后再移除对应旧页面。
 - 采集独立于 Web 进程，目标环境以数据库作业锁防重入。DATABASE_URL 管理连接，ETF_DATA_DIR 保存原始文件，按 Asia/Shanghai 调度。结构变更要提供迁移、备份和恢复验证。

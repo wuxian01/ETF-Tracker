@@ -109,10 +109,10 @@
       { k: '今日成交额合计', v: U.fmtNum(lastAmt, 1) + ' 亿', s: '较昨日 ' + U.fmtSigned(chg, 2) + '%', cls: U.pctClass(chg) },
       { k: '今日成交额 vs 前 5 日均值', v: U.fmtSigned(vs5, 2) + '%', s: '放量或缩水的直观参照', cls: U.pctClass(vs5) },
       { k: '今日成交量合计', v: U.fmtNum(d.volume[len - 1], 0) + ' 万手', s: '持仓池 ' + pool.length + ' 只 ETF 二级市场成交' },
-      { k: '区间累计成交额（' + len + ' 日）', v: U.fmtNum(totalAmt, 0) + ' 亿', s: '数据：' + d.label }
+      { k: '区间累计成交额（' + len + ' 日）', v: U.fmtNum(len ? totalAmt : null, 0) + ' 亿', s: len ? '数据：' + d.label : '等待行情采集' }
     ]);
     chart('poolDailyChart').setOption(U.poolVolumeDailyOption(d), true);
-    $('poolDailyNote').textContent = '区间 ' + d.dates[0] + ' 至 ' + d.dates[len - 1] + '，共 ' + len + ' 个交易日；数据：' + d.label + '。成交为二级市场口径。';
+    $('poolDailyNote').textContent = !len ? '暂无日线行情。首次使用请按部署指南初始化并执行补采。' : '区间 ' + d.dates[0] + ' 至 ' + d.dates[len - 1] + '，共 ' + len + ' 个交易日；数据：' + d.label + '。成交为二级市场口径。';
 
     renderPoolMinute();
     renderPoolSplit();
@@ -220,7 +220,7 @@
     for (var i = sn.shares.length - 1; i >= 0; i--) { if (sn.shares[i] !== null) { lastShare = sn.shares[i]; lastIdx = i; break; } }
     var dShare = lastIdx > 0 && sn.shares[lastIdx - 1] !== null ? lastShare - sn.shares[lastIdx - 1] : null;
     $('etfKpis').innerHTML = kpiHtml([
-      { k: name + ' 最新份额', v: U.fmtNum(lastShare, 2) + ' 亿份', s: sn.dates[lastIdx] + ' 披露' },
+      { k: name + ' 最新份额', v: U.fmtNum(lastShare, 2) + ' 亿份', s: lastIdx < 0 ? '份额待采集' : sn.dates[lastIdx] + ' 披露' },
       { k: '份额日变化', v: U.fmtSigned(dShare, 2) + ' 亿份', s: '较上一可比交易日', cls: U.pctClass(dShare) },
       { k: '今日净申赎估算', v: U.fmtSigned(f.today.days ? f.today.value : null, 2) + ' 亿', s: f.today.days ? '份额差 × 当日净值' : '今日份额待披露', cls: f.today.days ? U.pctClass(f.today.value) : '' },
       { k: '近 20 日净申赎合计', v: U.fmtSigned(f.d20.value, 1) + ' 亿', s: '有效 ' + f.d20.days + '/20 天' }
@@ -229,7 +229,7 @@
     var from = Math.max(0, sn.dates.length - n);
     var sub = { dates: sn.dates.slice(from), shares: sn.shares.slice(from), nav: sn.nav.slice(from) };
     chart('etfShareChart').setOption(U.shareTrendOption(sub), true);
-    $('etfShareNote').textContent = '份额自 ' + sn.retainFrom + ' 起留存，之前区间留空。数据：' + sn.label + '。';
+    $('etfShareNote').textContent = !sn.retainFrom ? '暂无份额记录。' : '份额自 ' + sn.retainFrom + ' 起留存，之前区间留空。数据：' + sn.label + '。';
 
     var fsub = { dates: f.dates.slice(from), flow: f.flow.slice(from) };
     chart('etfFlowChart').setOption(U.flowTrendOption(fsub), true);
@@ -271,7 +271,7 @@
   window.DAO.preload().then(function (dao) {
     $('metaDate').textContent = dao.asOf || '--';
     $('metaFetched').textContent = dao.fetchedAt || '--';
-    document.querySelectorAll('.badge.mock').forEach(function (b) { b.textContent = '真实数据 · ' + (dao.asOf || ''); b.classList.remove('mock'); b.classList.add('ok'); b.insertAdjacentHTML('afterbegin', '<span class="dot"></span>'); });
+    document.querySelectorAll('.badge.mock').forEach(function (b) { b.textContent = dao.asOf ? '真实数据 · ' + dao.asOf : '等待行情采集'; b.classList.remove('mock'); if (dao.asOf) b.classList.add('ok'); b.insertAdjacentHTML('afterbegin', '<span class="dot"></span>'); });
     var initial = location.hash.replace('#', '');
     go(['pool', 'etf', 'status'].indexOf(initial) >= 0 ? initial : 'pool', true);
   }).catch(function (e) {

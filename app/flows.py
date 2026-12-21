@@ -8,15 +8,18 @@
 """
 from __future__ import annotations
 
-import sqlite3
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import Connection, RowMapping
 
 from . import config
-from .store import now_iso, transaction
+from .store import now_iso, query, transaction
 
 
-def _latest_source_series(rows: list[sqlite3.Row]) -> dict[str, float | None]:
+def _latest_source_series(rows: list[RowMapping]) -> dict[str, Decimal | None]:
     """同日多来源时取 ingested_at 最新的一条，保证可重算。"""
-    best: dict[str, tuple[str, float | None]] = {}
+    best: dict[str, tuple[datetime, Decimal | None]] = {}
     for r in rows:
         cur = best.get(r["trade_date"])
         if cur is None or r["ingested_at"] > cur[0]:
@@ -24,11 +27,9 @@ def _latest_source_series(rows: list[sqlite3.Row]) -> dict[str, float | None]:
     return {d: v for d, (t, v) in best.items()}
 
 
-def compute_flow_for_code(conn: sqlite3.Connection, code: str) -> list[dict]:
-    shares = _latest_source_series(conn.execute(
-        "SELECT trade_date, shares, ingested_at FROM share_daily WHERE code=?", (code,)).fetchall())
-    navs = {r["trade_date"]: r["nav"] for r in conn.execute(
-        "SELECT trade_date, nav FROM nav_daily WHERE code=?", (code,)).fetchall()}
+def compute_flow_for_code(conn: Connection, code: str) -> list[dict]:
+    shares = _latest_source_series(query(conn, "SELECT trade_date::text AS trade_date, shares, ingested_at FROM share_daily WHERE code=%s", (code,)).fetchall())
+    navs = {r["trade_date"]: r["nav"] for r in query(conn, "SELECT trade_date::text AS trade_date, nav FROM nav_daily WHERE code=%s", (code,)).fetchall()}
     dates = sorted(shares.keys())
     out: list[dict] = []
     for i, d in enumerate(dates):
@@ -39,9 +40,8 @@ def compute_flow_for_code(conn: sqlite3.Connection, code: str) -> list[dict]:
             continue
         # 相邻可比交易日：两份额日之间的自然日间隔超过 7 天视为可能跨节假日仍可比，
         # 但若中间存在交易日则说明缺日，不当作单日流量
-        gap_open = conn.execute(
-            "SELECT COUNT(*) FROM trading_calendar WHERE market IN ('SH','SZ') AND trade_date>? AND trade_date<? AND is_open=1",
-            (prev, d)).fetchone()[0]
+        gap_open = query(conn, "SELECT COUNT(*) AS gaps FROM trading_calendar WHERE market IN ('SH','SZ') AND trade_date>%s AND trade_date<%s AND is_open=1",
+            (prev, d)).fetchone()["gaps"]
         if gap_open > 0:
             out.append({"trade_date": d, "flow": None, "cover": 0})
             continue
@@ -49,7 +49,7 @@ def compute_flow_for_code(conn: sqlite3.Connection, code: str) -> list[dict]:
     return out
 
 
-def recompute_flow(conn: sqlite3.Connection, codes: list[str] | None = None) -> dict[str, int]:
+def recompute_flow(conn: Connection, codes: list[str] | None = None) -> dict[str, int]:
     """重算指定代码（默认持仓池）的净申赎，写入 flow_daily。返回 {code: 有效条数}。"""
     codes = codes or config.pool_codes()
     method = config.FLOW_METHOD_VERSION
@@ -58,9 +58,12 @@ def recompute_flow(conn: sqlite3.Connection, codes: list[str] | None = None) -> 
     with transaction(conn):
         for code in codes:
             rows = compute_flow_for_code(conn, code)
-            conn.execute("DELETE FROM flow_daily WHERE code=? AND method=?", (code, method))
-            conn.executemany(
-                "INSERT INTO flow_daily(code, trade_date, flow, cover, method, computed_at) VALUES(?,?,?,?,?,?)",
+            conn.exec_driver_sql("DELETE FROM flow_daily WHERE code=%s AND method=%s", (code, method))
+            if not rows:
+                result[code] = 0
+                continue
+            conn.exec_driver_sql(
+                "INSERT INTO flow_daily(code, trade_date, flow, cover, method, computed_at) VALUES(%s,%s,%s,%s,%s,%s)",
                 [(code, r["trade_date"], r["flow"], r["cover"], method, ts) for r in rows],
             )
             result[code] = sum(r["cover"] for r in rows)

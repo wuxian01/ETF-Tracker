@@ -1,0 +1,57 @@
+name: etf-tracker
+x-app: &app
+  build: .
+  image: etf-tracker:0.2.0
+  environment:
+    TZ: Asia/Shanghai
+    ETF_HOST: 0.0.0.0
+    ETF_DATA_DIR: /app/data
+    DATABASE_URL: postgresql+psycopg://etf:${POSTGRES_PASSWORD:?请先配置 .env}@db:5432/etf
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    environment:
+      POSTGRES_USER: etf
+      POSTGRES_DB: etf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请先配置 .env}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${ETF_PG_PORT:-55432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U etf -d etf"]
+      interval: 3s
+      timeout: 4s
+      retries: 25
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+  web:
+    <<: *app
+    command: ["python", "-m", "app", "serve"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/meta',timeout=4).close()"]
+      interval: 15s
+      start_period: 5s
+      timeout: 6s
+      retries: 4
+    ports:
+      - "127.0.0.1:${ETF_WEB_PORT:-18020}:8000"
+  collector:
+    <<: *app
+    profiles: [jobs]
+    volumes:
+      - raw:/app/data
+    entrypoint: ["python", "-m", "app"]
+    command: ["update"]
+volumes:
+  pgdata:
+  raw:

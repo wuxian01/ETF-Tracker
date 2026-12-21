@@ -1,174 +1,78 @@
-"""SQLite 存储层：连接、schema、幂等 upsert 与查询。
-
-设计要点（对应技术方案第 04 节）：
-- WAL 模式 + 短事务；采集进程串行写入
-- 所有 upsert 以唯一键幂等，同日重跑不产生重复
-- 缺失不以零填充；修订保留 raw 版本
-- 金额/份额入库以「份」和「元」为基准，页面按亿展示
-"""
+"""PostgreSQL 连接池与事务。建表只通过 Alembic 执行。"""
 from __future__ import annotations
 
-import sqlite3
+import os
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
-from typing import Iterator
+from functools import lru_cache
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
-from . import config
+from sqlalchemy import Connection, Engine, create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS instrument (
-    code        TEXT PRIMARY KEY,
-    name        TEXT NOT NULL,
-    asset_type  TEXT NOT NULL DEFAULT 'etf',   -- etf | index
-    market      TEXT NOT NULL,                  -- SH | SZ
-    index_name  TEXT,
-    in_pool     INTEGER NOT NULL DEFAULT 0,
-    holders     TEXT,                          -- JSON 数组，披露该 ETF 的主体
-    listed_date TEXT,
-    updated_at  TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS watchlist (
-    code       TEXT PRIMARY KEY REFERENCES instrument(code),
-    group_name TEXT NOT NULL DEFAULT 'default',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    added_at   TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS trading_calendar (
-    market    TEXT NOT NULL,
-    trade_date TEXT NOT NULL,
-    is_open   INTEGER NOT NULL,
-    PRIMARY KEY (market, trade_date)
-);
-
-CREATE TABLE IF NOT EXISTS benchmark_link (
-    code         TEXT NOT NULL REFERENCES instrument(code),
-    index_name   TEXT NOT NULL,
-    effective_from TEXT NOT NULL,
-    effective_to   TEXT,
-    source       TEXT,
-    PRIMARY KEY (code, index_name, effective_from)
-);
-
-CREATE TABLE IF NOT EXISTS bar (
-    code      TEXT NOT NULL REFERENCES instrument(code),
-    freq      TEXT NOT NULL,                 -- 1d | 1m
-    ts        TEXT NOT NULL,                 -- 日线: 交易日; 分钟: 'YYYY-MM-DD HH:MM'
-    open      REAL, high REAL, low REAL, close REAL,
-    volume    REAL,                          -- 手
-    amount    REAL,                          -- 元
-    pct_chg   REAL,
-    adj       TEXT NOT NULL DEFAULT 'none',  -- 复权口径
-    source    TEXT NOT NULL,
-    raw_hash  TEXT,
-    ingested_at TEXT NOT NULL,
-    PRIMARY KEY (code, freq, ts, adj)
-);
-CREATE INDEX IF NOT EXISTS idx_bar_code_freq_ts ON bar(code, freq, ts);
-
-CREATE TABLE IF NOT EXISTS quote_latest (
-    code        TEXT PRIMARY KEY REFERENCES instrument(code),
-    price       REAL,
-    prev_close  REAL,
-    pct         REAL,
-    iopv        REAL,
-    premium     REAL,
-    volume      REAL,
-    amount      REAL,
-    quote_time  TEXT,
-    fetched_at  TEXT NOT NULL,
-    source      TEXT NOT NULL,
-    status      TEXT NOT NULL DEFAULT 'ok'
-);
-
-CREATE TABLE IF NOT EXISTS share_daily (
-    code       TEXT NOT NULL REFERENCES instrument(code),
-    trade_date TEXT NOT NULL,
-    shares     REAL,                         -- 份
-    source     TEXT NOT NULL,
-    batch_id   TEXT,
-    status     TEXT NOT NULL DEFAULT 'ok',   -- ok | revised | partial
-    ingested_at TEXT NOT NULL,
-    PRIMARY KEY (code, trade_date, source)
-);
-
-CREATE TABLE IF NOT EXISTS nav_daily (
-    code       TEXT NOT NULL REFERENCES instrument(code),
-    trade_date TEXT NOT NULL,
-    nav        REAL,                         -- 元/份
-    source     TEXT NOT NULL,
-    batch_id   TEXT,
-    status     TEXT NOT NULL DEFAULT 'ok',
-    ingested_at TEXT NOT NULL,
-    PRIMARY KEY (code, trade_date, source)
-);
-
-CREATE TABLE IF NOT EXISTS flow_daily (
-    code       TEXT NOT NULL REFERENCES instrument(code),
-    trade_date TEXT NOT NULL,
-    flow       REAL,                         -- 元；净申购为正
-    cover      INTEGER NOT NULL DEFAULT 0,   -- 1 = 当日有效
-    method     TEXT NOT NULL,
-    computed_at TEXT NOT NULL,
-    PRIMARY KEY (code, trade_date, method)
-);
-
-CREATE TABLE IF NOT EXISTS ingest_run (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    job         TEXT NOT NULL,
-    target_date TEXT NOT NULL,
-    source      TEXT NOT NULL,
-    status      TEXT NOT NULL,               -- ok | partial | pending | failed
-    rows        INTEGER,
-    note        TEXT,
-    batch_id    TEXT NOT NULL,
-    started_at  TEXT NOT NULL,
-    finished_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS raw_file (
-    batch_id   TEXT NOT NULL,
-    job        TEXT NOT NULL,
-    code       TEXT,
-    path       TEXT NOT NULL,
-    sha256     TEXT NOT NULL,
-    rows       INTEGER,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (batch_id, job, code)
-);
-"""
+SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
-def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
-    db_path = Path(db_path) if db_path else config.DB_PATH
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=30, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.executescript(SCHEMA)
-    return conn
+def build_engine(url: str, *, options: str = "") -> Engine:
+    try:
+        parsed = make_url(url)
+    except (ArgumentError, ValueError):
+        raise RuntimeError("请设置有效的 PostgreSQL DATABASE_URL") from None
+    if parsed.drivername not in ("postgresql", "postgresql+psycopg") or not parsed.database:
+        raise RuntimeError("DATABASE_URL 必须指定 PostgreSQL 数据库")
+    return create_engine(
+        parsed.set(drivername="postgresql+psycopg"),
+        pool_pre_ping=True, pool_size=5, max_overflow=5, hide_parameters=True,
+        connect_args={"options": f"-c timezone=Asia/Shanghai -c datestyle=ISO,YMD {options}", "connect_timeout": 8},
+    )
+
+
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    return build_engine(os.environ.get("DATABASE_URL", ""))
+
+
+def connect() -> Connection:
+    return get_engine().connect()
+
+
+def transaction(conn: Connection):
+    """已有外层事务时使用保存点，避免提前提交调用方的写入。"""
+    return conn.begin_nested() if conn.in_transaction() else conn.begin()
+
+
+def query(conn: Connection, sql: str, params: tuple = ()):
+    """读操作返回已缓冲的映射结果，避免跨网络采集持有空闲事务。"""
+    if conn.in_transaction():
+        return conn.exec_driver_sql(sql, params).mappings()
+    with conn.begin():
+        return conn.exec_driver_sql(sql, params).mappings()
 
 
 @contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
-    """短事务：BEGIN IMMEDIATE 避免写锁升级冲突。"""
-    conn.execute("BEGIN IMMEDIATE")
+def collection_lock(conn: Connection):
+    """会话级互斥跨越多个短事务。归还连接池前必须解锁。"""
+    key = 0x45544602
+    with conn.begin():
+        acquired = conn.exec_driver_sql("SELECT pg_try_advisory_lock(%s)", (key,)).scalar_one()
     try:
-        yield conn
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    else:
-        conn.execute("COMMIT")
+        yield acquired
+    finally:
+        if acquired and not conn.invalidated:
+            try:
+                conn.rollback()
+                with conn.begin():
+                    conn.exec_driver_sql("SELECT pg_advisory_unlock(%s)", (key,))
+            except Exception:
+                conn.invalidate()
+                raise
 
 
 def now_iso() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(SHANGHAI).isoformat(timespec="microseconds")
 
 
 def new_batch_id() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
+    return datetime.now(SHANGHAI).strftime("%Y%m%d-%H%M%S-") + uuid4().hex
