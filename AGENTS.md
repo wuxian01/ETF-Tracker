@@ -11,7 +11,7 @@
 
 ## 环境与命令
 
-- 虚拟环境在 `.venv`，优先使用当前工作树的 `.venv/bin/python`。独立工作树可复用主工作树的解释器，保持数据目录隔离。
+- 虚拟环境在 `.venv`，优先使用当前工作树的 `.venv/bin/python`。使用单一工作区，保留本地数据库、环境和未跟踪文件。
 - 初始化：先配置 DATABASE_URL，执行 `.venv/bin/python -m alembic upgrade head`，再执行 `.venv/bin/python -m app init`
 - 采集：`daily` / `shares` / `backfill-shares N` / `navs` / `flow` / `minute`
 - 日更：`python -m app update`（交易日门禁 + 数据库会话锁防重入）；补缺口：`python -m app catchup N`（幂等）
@@ -35,6 +35,9 @@
 ## 强制约定
 
 ### Git 交付
+
+- 只维护一个普通 Git 工作区，不再为版本创建额外 worktree。每个版本从本地 `master` 建立独立分支 `feature/vX.Y.Z`（例如 `feature/v0.2.1`）。开始该版本 OpenSpec 提案前检查工作区和主分支同步状态，已有同版本分支时切换并复用，禁止覆盖已有工作。
+- 在对应版本分支完成提案、实施、验证与归档。未经用户授权不合并、不推送、不删除分支。合并完成后回到 `master`，下一版本另开分支。
 
 - 完成任务并通过检查后，默认在当前开发分支直接暂存和提交本次改动，无需逐次确认。用户要求仅分析或暂不提交时遵从用户要求。
 - 先检查工作树和暂存区，按文件或补丁选择改动。保留用户已有改动，不提交数据库、原始数据、日志、凭据或个人环境。
