@@ -234,3 +234,4 @@ data/.ingest.lock
 *.sqlite
 *.sqlite3
 .pytest_cache/
+TODO.md
