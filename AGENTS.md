@@ -5,7 +5,7 @@
 ## 项目概述
 
 - ETF-Tracker：中央汇金（国家队）持仓 ETF 看板，单人维护的个人数据工具。
-- 技术栈：Python 3.13 + FastAPI + SQLite（WAL）+ 原生 HTML/JS + ECharts，模块化单体。
+- 当前运行栈：Python 3.13 + FastAPI + SQLite（WAL）+ 原生 HTML/JS + ECharts，模块化单体。
 - 无微服务、无前端构建系统；采集与查询是两个进程、同一代码库。
 - 持仓池：汇金投资 21 只 + 汇金资管 15 只，合并去重 23 只，11 类跟踪指数。
 
@@ -31,10 +31,11 @@
 
 ### 架构与部署方向
 
-- 当前运行方式见项目概述。面向阿里云 ECS 单机部署，优先沿用 FastAPI、SQLite WAL 和现有采集命令。部署约定见 [云部署指南](docs/deployment.md)。
+- 按 [开发计划](docs/roadmap.md) 分版本实施，目标见 [架构决策](docs/architecture.md)。当前 [部署指南](docs/deployment.md) 适用于 SQLite 版本。
+- v0.2.0 目标为 PostgreSQL + SQLAlchemy Core + Psycopg 3 + Alembic + Docker Compose。真实 PostgreSQL 隔离库验收，禁止自动回落 SQLite。v0.2.1 单独进行只读历史导入、对账和恢复演练。
 - 逐步把 SQL 和来源去重移至 repositories，把日期对齐、覆盖率、统计口径归入 services。API 负责参数校验和返回结构。保留现有客户端兼容性。
 - 计划用 Vue 3、TypeScript 和 ECharts 按页面替换原生前端。首页取汇总，详情按需加载。新页面验收后再移除对应旧页面。
-- 采集独立于 Web 进程，单机串行写入。数据目录用 ETF_DATA_DIR 指向持久化磁盘，按 Asia/Shanghai 调度。结构变更要提供迁移、备份和恢复验证。
+- 采集独立于 Web 进程，目标环境以数据库作业锁防重入。DATABASE_URL 管理连接，ETF_DATA_DIR 保存原始文件，按 Asia/Shanghai 调度。结构变更要提供迁移、备份和恢复验证。
 - 优先修复跨来源重复、交易日错位和覆盖不足。按代码、交易日选有效值，按计算版本和有效池成分汇总。分开标注机构披露、基金份额和估算金额。
 
 ### README.md 准入
