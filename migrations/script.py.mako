@@ -10,8 +10,10 @@ depends_on = ${repr(depends_on)}
 
 
 def upgrade():
+    """应用本次修订，将数据库从上一个版本升级到当前版本。"""
     ${upgrades if upgrades else "pass"}
 
 
 def downgrade():
+    """撤销本次修订，将数据库回退到上一个版本。"""
     ${downgrades if downgrades else "pass"}

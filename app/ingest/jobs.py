@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 
 
 def _fmt(d: date) -> str:
+    """将日期格式化为采集接口所需的日期字符串。"""
     return d.strftime("%Y%m%d")
 
 
@@ -110,6 +111,7 @@ def ingest_minute_bars(conn: Connection, codes: list[str] | None = None) -> dict
 # ---------------- 快照 ----------------
 
 def ingest_quotes(conn: Connection, codes: list[str] | None = None) -> dict:
+    """写入最新行情快照和任务状态，返回处理行数，失败时附带异常信息。"""
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "quotes", date.today().isoformat(), "eastmoney", batch)
@@ -138,6 +140,7 @@ def ingest_shares(conn: Connection, target_date: str | None = None, codes: list[
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "shares", target, "sse/szse", batch)
     try:
+        # 把数据库日历注入适配器，回调负责将接口日期串转换为日期。
         results, src, note = shares_adapter.fetch_shares_for(
             codes, target, lambda d: is_trading_day(conn, date.fromisoformat(d)))
         raw_store.save_raw("shares", None, batch, [{"code": c, **r} for c, r in results], src)
@@ -185,6 +188,7 @@ def backfill_shares(conn: Connection, days: int = 120) -> dict:
 # ---------------- 净值 ----------------
 
 def ingest_navs(conn: Connection, codes: list[str] | None = None, lookback_days: int = 400) -> dict:
+    """逐只校验并写入回看期内的单位净值，返回处理行数和错误列表，遇限流停止。"""
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
     target = last_completed_trading_day(conn)
@@ -216,6 +220,7 @@ def ingest_navs(conn: Connection, codes: list[str] | None = None, lookback_days:
 # ---------------- 重算 ----------------
 
 def recompute(conn: Connection) -> dict:
+    """重算持仓池净申赎并记录任务总行数，返回各基金的处理行数。"""
     result = recompute_flow(conn)
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "recompute_flow", last_completed_trading_day(conn), "derived", batch)

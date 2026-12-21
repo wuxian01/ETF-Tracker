@@ -24,6 +24,7 @@ def shares_sse(date_yyyymmdd: str) -> dict[str, dict]:
     """沪市全市场 ETF 份额快照。返回 {code: {trade_date, shares(份)}}。
     注意：中文列名在 itertuples 下会被重命名为位置索引，必须按字典访问。"""
     import akshare as ak
+    # 按指定日期重试沪市全市场份额查询。
     df = _with_retry(lambda: ak.fund_etf_scale_sse(date=date_yyyymmdd))
     out: dict[str, dict] = {}
     for r in df.to_dict("records"):
@@ -50,6 +51,7 @@ def shares_szse_history(date_yyyymmdd: str) -> dict[str, dict]:
     但带「日期」字段，可按目标交易日精确入库，因此深市份额不再依赖当日留存。
     """
     import akshare as ak
+    # 深市历史请求固定起止日期，避免用最新快照替代历史值。
     df = _with_retry(lambda: ak.fund_scale_daily_szse(
         start_date=date_yyyymmdd, end_date=date_yyyymmdd, symbol="ETF"))
     out: dict[str, dict] = {}
@@ -71,15 +73,18 @@ def nav_history(code: str, start_date: str | None = None, end_date: str | None =
         kw["start_date"] = start_date
     if end_date:
         kw["end_date"] = end_date
+    # 重试时沿用同一基金及净值查询条件。
     df = _with_retry(lambda: ak.fund_exchange_nav_hist_em(**kw))
     out = []
     for r in df.to_dict("records"):
         out.append({"trade_date": str(r["净值日期"])[:10], "nav": _f(r["单位净值"])})
+    # 用交易日期作排序键，保证窗口从旧到新。
     out.sort(key=lambda x: x["trade_date"])
     return out
 
 
 def _market(code: str) -> str:
+    """按基金代码前缀选择沪市 SH 或深市 SZ 的份额查询接口。"""
     return "SH" if code.startswith(("5", "6")) else "SZ"
 
 

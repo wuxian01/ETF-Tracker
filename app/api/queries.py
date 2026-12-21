@@ -18,6 +18,7 @@ def _number(value: Decimal | None) -> float | None:
 
 
 def _yuan_to_yi(v: Decimal | None) -> float | None:
+    """将元换算为亿元并保留两位小数，缺失金额仍为空。"""
     return float(round(v / 100_000_000, 2)) if v is not None else None
 
 
@@ -32,6 +33,7 @@ def _fen_to_yi(v: Decimal | None) -> float | None:
 
 
 def _meta(conn: Connection) -> dict:
+    """以最新日线衡量数据时效，最多检查 60 个开市日，并统计已结束任务。"""
     row = query(conn, "SELECT MAX(ts)::date::text d FROM bar WHERE freq='1d'").fetchone()
     last = row["d"] if row else None
     runs = query(conn, "SELECT status, COUNT(*) n FROM ingest_run WHERE finished_at IS NOT NULL GROUP BY status").fetchall()
@@ -63,6 +65,7 @@ def _meta(conn: Connection) -> dict:
 
 
 def list_pool(conn: Connection) -> list[dict]:
+    """返回在池基金及披露主体，按配置的指数顺序和代码排列。"""
     rows = query(conn, "SELECT code, name, index_name, holders FROM instrument WHERE in_pool=1 ORDER BY code").fetchall()
     import json
     out = []
@@ -70,11 +73,13 @@ def list_pool(conn: Connection) -> list[dict]:
         out.append({"code": r["code"], "name": r["name"], "index": r["index_name"], "holders": json.loads(r["holders"] or "[]")})
     # 按指数顺序排序，同指数内按代码
     order = {k: i for i, k in enumerate(config.INDEX_ORDER)}
+    # 未配置的指数放在最后，同一指数内按代码稳定排列。
     out.sort(key=lambda x: (order.get(x["index"], 99), x["code"]))
     return out
 
 
 def _pct(a: Decimal | None, b: Decimal | None) -> float | None:
+    """计算相对基准 b 的涨跌百分比，缺值或基准为零时返回空值。"""
     return float(round((a / b - 1) * 100, 2)) if a is not None and b else None
 
 
@@ -97,6 +102,7 @@ def quote(conn: Connection, code: str) -> dict:
 
 
 def pool_daily(conn: Connection, n: int = 60) -> dict:
+    """按日累计全池成交量和成交额，另按跟踪指数拆分成交额。"""
     dates = [r["d"] for r in query(conn, "SELECT DISTINCT ts::date::text d FROM bar WHERE freq='1d' ORDER BY d DESC LIMIT %s", (n,)).fetchall()][::-1]
     if not dates:
         return {"label": "no_data", "dates": [], "volume": [], "amount": [], "byIndex": {}, "count": 0}
@@ -104,6 +110,7 @@ def pool_daily(conn: Connection, n: int = 60) -> dict:
         "WHERE b.freq='1d' AND b.ts>=%s AND i.in_pool=1", (dates[0],)).fetchall()
     vol, amt = {d: Decimal(0) for d in dates}, {d: Decimal(0) for d in dates}
     by_idx: dict[str, dict[str, Decimal]] = {k: {d: Decimal(0) for d in dates} for k in config.INDEX_ORDER}
+    # 先按原始精度累计，再统一换算单位，避免逐只取整放大误差。
     for r in rows:
         vol[r["ts"]] += r["volume"] or 0
         amt[r["ts"]] += r["amount"] or 0
@@ -120,6 +127,7 @@ def pool_daily(conn: Connection, n: int = 60) -> dict:
 
 
 def pool_minute(conn: Connection, day_offset: int = 0) -> dict:
+    """按已有分钟数据日期倒序选日，汇总同一分钟的成交量额，越界返回空序列。"""
     dates = [r["d"] for r in query(conn, "SELECT DISTINCT ts::date::text d FROM bar WHERE freq='1m' ORDER BY d DESC LIMIT 5").fetchall()]
     if day_offset >= len(dates):
         return {"label": "no_data", "date": None, "bars": [], "count": 0}
@@ -132,6 +140,7 @@ def pool_minute(conn: Connection, day_offset: int = 0) -> dict:
 
 
 def pool_flow(conn: Connection, n: int = 60) -> dict:
+    """汇总有覆盖记录的日期，返回每日估算金额（亿元）及参与汇总的记录数。"""
     dates = [r["d"] for r in query(conn, "SELECT DISTINCT trade_date::text d FROM flow_daily WHERE cover=1 ORDER BY d DESC LIMIT %s", (n,)).fetchall()][::-1]
     if not dates:
         return {"label": "no_data", "dates": [], "flow": [], "cover": [], "count": 0, "retainFrom": None}
@@ -147,6 +156,7 @@ def pool_flow(conn: Connection, n: int = 60) -> dict:
 
 
 def daily_bars(conn: Connection, code: str, n: int = 120) -> dict:
+    """按时间升序返回最近 n 条日线，成交量用万手、成交额用亿元。"""
     rows = query(conn, "SELECT ts::date::text AS ts, open, high, low, close, volume, amount FROM bar WHERE freq='1d' AND code=%s ORDER BY ts DESC LIMIT %s",
         (code, n)).fetchall()[::-1]
     return {"code": code, "label": "真实数据", "dates": [r["ts"] for r in rows],
@@ -155,6 +165,7 @@ def daily_bars(conn: Connection, code: str, n: int = 120) -> dict:
 
 
 def minute_bars(conn: Connection, code: str, day_offset: int = 0) -> dict:
+    """按该基金有记录的日期倒序选日，返回按分钟排列的价格和成交量额。"""
     dates = [r["d"] for r in query(conn, "SELECT DISTINCT ts::date::text d FROM bar WHERE freq='1m' AND code=%s ORDER BY d DESC LIMIT 5", (code,)).fetchall()]
     if day_offset >= len(dates):
         return {"code": code, "label": "no_data", "date": None, "bars": []}
@@ -167,7 +178,9 @@ def minute_bars(conn: Connection, code: str, day_offset: int = 0) -> dict:
 
 
 def share_nav(conn: Connection, code: str) -> dict:
+    """以非空份额记录为日期轴匹配同日净值，返回亿份和元每份，缺失净值留空。"""
     sh = query(conn, "SELECT trade_date::text AS trade_date, shares FROM share_daily WHERE code=%s AND shares IS NOT NULL ORDER BY trade_date", (code,)).fetchall()
+    # 以份额行作为横轴，同日多来源行会保留，展示天数可能包含重复日期。
     nv = query(conn, "SELECT trade_date::text AS trade_date, nav FROM nav_daily WHERE code=%s AND nav IS NOT NULL ORDER BY trade_date", (code,)).fetchall()
     nav_map = {r["trade_date"]: r["nav"] for r in nv}
     # 以份额日期为主轴，对齐净值
@@ -178,6 +191,7 @@ def share_nav(conn: Connection, code: str) -> dict:
 
 
 def flow(conn: Connection, code: str) -> dict:
+    """读取当前算法版本的净申赎，按页面亿元精度生成序列和窗口汇总。"""
     rows = query(conn, "SELECT f.trade_date::text AS trade_date, f.flow, f.cover FROM flow_daily f WHERE f.code=%s AND f.method=%s ORDER BY f.trade_date",
         (code, config.FLOW_METHOD_VERSION)).fetchall()
     values = [r["flow"] if r["cover"] else None for r in rows]
@@ -191,10 +205,12 @@ def flow(conn: Connection, code: str) -> dict:
 
 
 def _win(w: dict) -> dict:
+    """格式化窗口合计并保留有效天数，区分无数据和净额为零。"""
     return {"value": round(w["value"], 2) if w["value"] is not None else None, "days": w["days"], "window": w["window"]}
 
 
 def ingest_runs(conn: Connection, limit: int = 20) -> list[dict]:
+    """读取最近的任务日志，将数据库日期与起止时间转换为接口字符串。"""
     rows = query(conn, "SELECT id, job, target_date, source, status, rows, note, started_at, finished_at FROM ingest_run ORDER BY id DESC LIMIT %s",
         (limit,)).fetchall()
     return [{**dict(r), "target_date": r["target_date"].isoformat(),

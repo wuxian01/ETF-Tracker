@@ -9,7 +9,7 @@ from .store import now_iso, transaction
 
 
 def upsert_instruments(conn: Connection, rows: list[dict]) -> int:
-    """rows: code, name, market, index_name, in_pool, holders(list), listed_date"""
+    """按代码写入基金资料并返回处理数，未提供上市日期时保留原值。"""
     n = 0
     for r in rows:
         conn.exec_driver_sql(
@@ -27,6 +27,7 @@ def upsert_instruments(conn: Connection, rows: list[dict]) -> int:
 
 
 def upsert_calendar(conn: Connection, market: str, dates: list[tuple[str, int]]) -> int:
+    """按市场和日期更新开市标志，返回输入日历行数。"""
     if not dates:
         return 0
     conn.exec_driver_sql(
@@ -38,7 +39,7 @@ def upsert_calendar(conn: Connection, market: str, dates: list[tuple[str, int]])
 
 
 def upsert_bars(conn: Connection, code: str, freq: str, bars: list[dict], source: str, raw_hash: str | None = None) -> int:
-    """bars: ts, open, high, low, close, volume(手), amount(元), pct_chg
+    """写入指定频率的行情并返回处理数，成交量用手、成交额用元。
     同一键重跑时覆盖为新值（视为上游修订）。"""
     if not bars:
         return 0
@@ -61,6 +62,7 @@ def upsert_bars(conn: Connection, code: str, freq: str, bars: list[dict], source
 
 
 def upsert_quotes(conn: Connection, quotes: list[dict]) -> int:
+    """按代码更新最新行情快照，返回处理的报价数。"""
     ts_now = now_iso()
     for q in quotes:
         conn.exec_driver_sql(
@@ -77,7 +79,7 @@ def upsert_quotes(conn: Connection, quotes: list[dict]) -> int:
 
 
 def upsert_shares(conn: Connection, code: str, rows: list[dict], source: str, batch_id: str) -> int:
-    """rows: trade_date, shares(份), status
+    """写入指定来源的每日份额（份），返回处理数。
     份额按 (code, trade_date, source) 幂等；同一来源重跑覆盖为修订。"""
     ts_now = now_iso()
     n = 0
@@ -94,6 +96,7 @@ def upsert_shares(conn: Connection, code: str, rows: list[dict], source: str, ba
 
 
 def upsert_navs(conn: Connection, code: str, rows: list[dict], source: str, batch_id: str) -> int:
+    """按代码、交易日和来源写入净值及批次信息，返回处理数。"""
     ts_now = now_iso()
     n = 0
     for r in rows:
@@ -109,6 +112,7 @@ def upsert_navs(conn: Connection, code: str, rows: list[dict], source: str, batc
 
 
 def start_run(conn: Connection, job: str, target_date: str, source: str, batch_id: str) -> int:
+    """登记待完成任务并返回数据库生成的任务编号，同批次可包含多个任务。"""
     with transaction(conn):
         return conn.exec_driver_sql(
             "INSERT INTO ingest_run(job, target_date, source, status, batch_id, started_at) "
@@ -118,6 +122,7 @@ def start_run(conn: Connection, job: str, target_date: str, source: str, batch_i
 
 
 def finish_run(conn: Connection, run_id: int, status: str, rows: int | None, note: str | None = None) -> None:
+    """按任务编号更新最终状态、处理行数、备注及结束时间。"""
     conn.exec_driver_sql(
         "UPDATE ingest_run SET status=%s, rows=%s, note=%s, finished_at=%s WHERE id=%s",
         (status, rows, note, now_iso(), run_id),
@@ -125,6 +130,7 @@ def finish_run(conn: Connection, run_id: int, status: str, rows: int | None, not
 
 
 def record_raw(conn: Connection, batch_id: str, job: str, code: str | None, path: str, sha256: str, rows: int | None) -> None:
+    """按批次、任务和可空代码登记原始文件路径、校验值与行数。"""
     conn.exec_driver_sql(
         "INSERT INTO raw_file(batch_id, job, code, path, sha256, rows, created_at) VALUES(%s,%s,%s,%s,%s,%s,%s) "
         "ON CONFLICT(batch_id, job, code) DO UPDATE SET path=excluded.path, sha256=excluded.sha256, "

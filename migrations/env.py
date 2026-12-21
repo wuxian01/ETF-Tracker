@@ -4,6 +4,7 @@ from app.store import get_engine
 
 
 def migrate(conn):
+    """使用传入连接在 Alembic 事务上下文中执行数据库迁移。"""
     context.configure(connection=conn)
     with context.begin_transaction():
         context.run_migrations()

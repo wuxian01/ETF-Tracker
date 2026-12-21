@@ -67,9 +67,11 @@ FLOW_METHOD_VERSION = "v1"
 
 
 def ensure_dirs() -> None:
+    """创建数据根目录和原始响应目录，保留已有文件。"""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def pool_codes() -> list[str]:
+    """按持仓池配置顺序返回独立的基金代码列表。"""
     return list(POOL.keys())

@@ -28,18 +28,20 @@ def _latest_source_series(rows: list[RowMapping]) -> dict[str, Decimal | None]:
 
 
 def compute_flow_for_code(conn: Connection, code: str) -> list[dict]:
+    """按份额日期估算单只基金的净申赎（元），缺基期、净值或中间交易日数据时标为未覆盖。"""
     shares = _latest_source_series(query(conn, "SELECT trade_date::text AS trade_date, shares, ingested_at FROM share_daily WHERE code=%s", (code,)).fetchall())
     navs = {r["trade_date"]: r["nav"] for r in query(conn, "SELECT trade_date::text AS trade_date, nav FROM nav_daily WHERE code=%s", (code,)).fetchall()}
     dates = sorted(shares.keys())
     out: list[dict] = []
     for i, d in enumerate(dates):
+        # 相邻的份额记录只是候选基期，是否跨过缺失的交易日还要核对日历。
         prev = dates[i - 1] if i > 0 else None
         s, s_prev, nav = shares[d], shares.get(prev) if prev else None, navs.get(d)
         if s is None or s_prev is None or nav is None or prev is None:
             out.append({"trade_date": d, "flow": None, "cover": 0})
             continue
-        # 相邻可比交易日：两份额日之间的自然日间隔超过 7 天视为可能跨节假日仍可比，
-        # 但若中间存在交易日则说明缺日，不当作单日流量
+        # 长假可能拉长自然日间隔，因此只检查两次披露之间是否有开市记录。
+        # 若有开市记录，跨多日的差额无法归属单个交易日。
         gap_open = query(conn, "SELECT COUNT(*) AS gaps FROM trading_calendar WHERE market IN ('SH','SZ') AND trade_date>%s AND trade_date<%s AND is_open=1",
             (prev, d)).fetchone()["gaps"]
         if gap_open > 0:

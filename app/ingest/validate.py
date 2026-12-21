@@ -9,7 +9,7 @@ def check_bars(bars: list[dict], kind: str = "1d") -> dict:
     规则：
     - 必填字段缺失或非正 → 拒绝（价格 ≤0、成交量 <0、成交额 <0）
     - high < max(open, close) 或 low > min(open, close) → 价格一致性错误，拒绝
-    - 成交额/成交量 与 close 偏离 50% 以上 → 单位可疑，拒绝
+    - 成交量额均为正时，成交额 / (手数 × 100) 与收盘价偏离超过 50% → 单位可疑，拒绝
     - 日线日期不得晚于今天
     """
     ok, rejected = [], []
@@ -38,7 +38,7 @@ def check_bars(bars: list[dict], kind: str = "1d") -> dict:
 
 
 def check_shares(rows: list[tuple[str, dict]]) -> dict:
-    """份额必须为正数且日期不晚于今天。"""
+    """按代码拆分合格份额与拒绝原因，拒绝缺失、非正份额和未来日期。"""
     ok, rejected = [], []
     today = date.today().isoformat()
     for code, r in rows:
@@ -52,6 +52,7 @@ def check_shares(rows: list[tuple[str, dict]]) -> dict:
 
 
 def check_navs(rows: list[dict]) -> dict:
+    """拒绝缺失、非正或日期在未来的净值，分别返回合格行与拒绝原因。"""
     ok, rejected = [], []
     today = date.today().isoformat()
     for r in rows:

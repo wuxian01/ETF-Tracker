@@ -16,6 +16,7 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 def build_engine(url: str, *, options: str = "") -> Engine:
+    """检查 PostgreSQL 地址并创建使用上海时区的连接池，配置不合法时抛出异常。"""
     try:
         parsed = make_url(url)
     except (ArgumentError, ValueError):
@@ -31,10 +32,12 @@ def build_engine(url: str, *, options: str = "") -> Engine:
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
+    """从环境变量创建并缓存进程内共享的数据库引擎。"""
     return build_engine(os.environ.get("DATABASE_URL", ""))
 
 
 def connect() -> Connection:
+    """从共享连接池获取连接，由调用方负责关闭或归还。"""
     return get_engine().connect()
 
 
@@ -54,6 +57,7 @@ def query(conn: Connection, sql: str, params: tuple = ()):
 @contextmanager
 def collection_lock(conn: Connection):
     """会话级互斥跨越多个短事务。归还连接池前必须解锁。"""
+    # 所有采集进程和历史导入共用同一个锁号，避免同库写任务互相穿插。
     key = 0x45544602
     with conn.begin():
         acquired = conn.exec_driver_sql("SELECT pg_try_advisory_lock(%s)", (key,)).scalar_one()
@@ -71,8 +75,10 @@ def collection_lock(conn: Connection):
 
 
 def now_iso() -> str:
+    """返回带上海时区偏移和微秒精度的当前时间字符串。"""
     return datetime.now(SHANGHAI).isoformat(timespec="microseconds")
 
 
 def new_batch_id() -> str:
+    """组合上海时间与随机后缀，生成用于关联任务和原始文件的批次号。"""
     return datetime.now(SHANGHAI).strftime("%Y%m%d-%H%M%S-") + uuid4().hex

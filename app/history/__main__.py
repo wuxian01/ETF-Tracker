@@ -8,6 +8,7 @@ from .snapshot import Blocked, backup, checked
 
 
 def main(argv=None):
+    """解析迁移子命令并输出 JSON 摘要，默认只读试算，运行失败返回 1。"""
     parser = argparse.ArgumentParser(description="SQLite 离线历史迁移，默认只读试算")
     parser.add_argument("action", nargs="?", default="plan",
                         choices=["backup", "plan", "execute", "resume", "verify", "restore-check", "check-live"])

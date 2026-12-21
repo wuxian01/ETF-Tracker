@@ -11,6 +11,7 @@ DAYS = {"trade_date", "target_date", "listed_date", "effective_from", "effective
 
 
 def normalize(t, col, value):
+    """将两种数据库的同名字段转为可比较的值，保留合法空值，拒绝非法类型或范围。"""
     if value is None:
         if col + "?" in SCHEMA[t].split():
             return None
@@ -31,6 +32,7 @@ def normalize(t, col, value):
         return n
     if col in DAYS:
         return date.fromisoformat(str(value)).isoformat()
+    # 行情时点存上海本地时间，采集审计时间则需要保留时区。
     if col.endswith("_at") or col == "ts":
         dt = datetime.fromisoformat(str(value))
         dt = dt.astimezone(SHANGHAI) if dt.tzinfo else dt.replace(tzinfo=SHANGHAI)
@@ -43,10 +45,12 @@ def normalize(t, col, value):
 
 
 def key(t, row):
+    """按业务键字段顺序编码为 JSON 数组，区分空值与字符串。"""
     return encode([row[c] for c in KEYS[t].split()])
 
 
 def read_source(path):
+    """只读解析快照并检查重复键和关联，分别返回可导入记录与拒绝原因。"""
     data = {t: {} for t in FIELDS}
     issues = []
     with readonly(path, frozen=True) as db:
@@ -87,6 +91,7 @@ def read_source(path):
 
 
 def read_target(conn):
+    """在当前连接快照中读取全部业务表，按规范化业务键组织记录。"""
     data = {}
     for t, cols in FIELDS.items():
         data[t] = {}
@@ -97,6 +102,7 @@ def read_target(conn):
 
 
 def classify(source, baseline, issues):
+    """对照原始目标基线统计新增、相同、目标独有、冲突和拒绝项，给出试算结论。"""
     counts, conflicts, existing, extras = {}, [], [], {}
     for t, rows in source.items():
         base = baseline[t]
@@ -106,6 +112,7 @@ def classify(source, baseline, issues):
                                rejected=sum(e["table"] == t for e in issues))
         for k in sorted(rows.keys() & base.keys()):
             changed = [c for c in FIELDS[t] if rows[k][c] != base[k][c]]
+            # 基础资料可能被独立刷新，只有更新时间不同才允许复用目标行。
             if t == "instrument" and changed == ["updated_at"]:
                 existing.append(k)
             elif changed:

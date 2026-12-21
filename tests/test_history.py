@@ -15,6 +15,7 @@ from app.history.snapshot import FIELDS, Blocked, backup, checked, inspect_backu
 
 @pytest.fixture
 def source(tmp_path):
+    """创建仅含旧版业务字段的临时 SQLite 文件并返回路径。"""
     path = tmp_path / "old.db"
     with closing(sqlite3.connect(path)) as db:
         for t, cols in FIELDS.items():
@@ -23,6 +24,7 @@ def source(tmp_path):
 
 
 def test_snapshot_wal(source, tmp_path):
+    """验证在线快照只收录已提交事务，空表范围留空且重复备份不会覆盖。"""
     folder = tmp_path / "run"
     with closing(sqlite3.connect(source)) as db:
         db.execute("pragma journal_mode=wal")
@@ -41,6 +43,7 @@ def test_snapshot_wal(source, tmp_path):
 @pytest.mark.parametrize("change", ["drop table bar", "pragma user_version=1",
                                    "alter table bar add column surprise", "replace", "corrupt"])
 def test_invalid_backup(source, tmp_path, change):
+    """验证版本、结构、内容或完整性异常均会阻止试算并返回失败状态。"""
     folder = tmp_path / "run"
     backup(source, folder)
     path = folder / "history.sqlite"
@@ -63,10 +66,12 @@ T = "2026-01-02 00:00:00"
 
 
 def insert(db, table, *values):
+    """按测试表声明的字段顺序插入一行样本，提交由调用方负责。"""
     db.execute(f"insert into {table} values ({','.join(['?'] * len(values))})", values)
 
 
 def populate(path):
+    """写入覆盖全部业务表的样本，包含同批多任务、多来源、空值与零值。"""
     with closing(sqlite3.connect(path)) as db:
         insert(db, "instrument", "A", "ETF", "etf", "SH", None, 1, "[]", None, T)
         insert(db, "trading_calendar", "SH", "2026-01-02", 1)
@@ -87,6 +92,7 @@ def populate(path):
 
 
 def test_guard(monkeypatch, pg_engine):
+    """验证缺失地址、库名伪装及与实际连接不符的目标均被拒绝。"""
     monkeypatch.delenv("CANDIDATE_URL", raising=False)
     with pytest.raises(Blocked):
         endpoint("candidate")
@@ -99,6 +105,7 @@ def test_guard(monkeypatch, pg_engine):
 
 
 def test_wrong_revision():
+    """模拟目标结构版本错误，验证迁移前即阻断。"""
     from unittest.mock import Mock
     conn = Mock()
     conn.exec_driver_sql.return_value.one.return_value = ("candidate", 1, "public", "170012")
@@ -108,6 +115,7 @@ def test_wrong_revision():
 
 
 def test_plan(source, tmp_path, pg_engine):
+    """验证试算保留目标独有日历和时间戳，拒绝失效报告及同键冲突。"""
     populate(source)
     with pg_engine.begin() as conn:
         conn.exec_driver_sql("insert into trading_calendar values ('SH','2026-01-01',0),('SH','2026-01-02',1)")
@@ -136,6 +144,7 @@ def test_plan(source, tmp_path, pg_engine):
     ("update nav_daily set batch_id='ghost'", "batch_id"), ("update bar set volume='nan'", "volume"),
     ("insert into bar select * from bar", "code freq ts adj")])
 def test_rejected(source, sql, field):
+    """验证非法值、断开引用与重复键均能定位到字段且无法通过试算。"""
     populate(source)
     with closing(sqlite3.connect(source)) as db:
         db.execute(sql)
@@ -146,6 +155,7 @@ def test_rejected(source, sql, field):
 
 
 def setup_plan(conn, source):
+    """建立样本和已通过的试算基线，结束读事务后返回源记录与报告。"""
     populate(source)
     rows, issues = read_source(source)
     plan = make_plan(rows, issues, "hash", {}, read_target(conn), sequence(conn))
@@ -155,6 +165,7 @@ def setup_plan(conn, source):
 
 
 def test_baseline_drift(pg_engine, source, tmp_path):
+    """验证试算后新增的目标行会阻止导入，且不会留下进度文件。"""
     with pg_engine.connect() as conn:
         rows, plan = setup_plan(conn, source)
         conn.exec_driver_sql("insert into trading_calendar values ('SZ','2026-01-01',0)")
@@ -166,6 +177,7 @@ def test_baseline_drift(pg_engine, source, tmp_path):
 
 
 def test_roundtrip(pg_engine, source, tmp_path):
+    """核对完整导入后的各表字段、单位、时区和精度，确保重跑不增行且新编号可用。"""
     with pg_engine.connect() as conn:
         rows, plan = setup_plan(conn, source)
         first = importer.execute(conn, {}, plan, rows, tmp_path)
@@ -182,15 +194,18 @@ def test_roundtrip(pg_engine, source, tmp_path):
 
 @pytest.mark.parametrize("after_commit", [False, True])
 def test_crash(pg_engine, source, tmp_path, monkeypatch, after_commit):
+    """在批内或提交后进度落盘前注入故障，验证续跑结果与完整样本相同。"""
     with pg_engine.connect() as conn:
         rows, plan = setup_plan(conn, source)
 
         def fail_insert(c, t, records):
+            """写入批次首行后模拟日历批次中断，触发事务回滚。"""
             original(c, t, records[:1])
             if t == "trading_calendar":
                 raise RuntimeError("crash")
 
         def fail_progress(path, state):
+            """模拟第二批提交后进度写入失败，其他批次正常保存。"""
             if state["completed"] == 2:
                 raise RuntimeError("crash")
             save(path, state)
@@ -210,6 +225,7 @@ def test_crash(pg_engine, source, tmp_path, monkeypatch, after_commit):
 
 
 def test_lock_and_sequence(pg_engine, source, tmp_path):
+    """验证并发导入被拒绝，已领先的任务序列不回拨。"""
     with pg_engine.connect() as conn, pg_engine.connect() as other:
         conn.exec_driver_sql("select setval('ingest_run_id_seq',100,true)")
         rows, plan = setup_plan(conn, source)
@@ -222,6 +238,7 @@ def test_lock_and_sequence(pg_engine, source, tmp_path):
 
 
 def test_empty_sequence(pg_engine, source, tmp_path):
+    """验证空库导入不会消耗第一个任务编号。"""
     with pg_engine.connect() as conn:
         rows, issues = read_source(source)
         plan = make_plan(rows, issues, "hash", {}, read_target(conn), sequence(conn))
@@ -230,6 +247,7 @@ def test_empty_sequence(pg_engine, source, tmp_path):
 
 
 def test_diff_keys(source):
+    """验证即使行数相同也能识别键的新增和缺失。"""
     populate(source)
     data, _ = read_source(source)
     actual = deepcopy(data)
@@ -242,6 +260,7 @@ def test_diff_keys(source):
 
 
 def test_metrics(source):
+    """验证汇总相抵仍能发现单笔差异，区分零值、空值与一分钱边界。"""
     populate(source)
     data, _ = read_source(source)
     data["flow_daily"]["second"] = dict(list(data["flow_daily"].values())[1], code="B")
@@ -266,6 +285,7 @@ def test_metrics(source):
 
 
 def test_cutover_barriers(source, tmp_path, pg_engine, monkeypatch):
+    """模拟恢复失败和两类源库增量，验证阻断切换并保留原始基线。"""
     from contextlib import contextmanager
     from types import SimpleNamespace
     from app.history import runner
@@ -275,6 +295,7 @@ def test_cutover_barriers(source, tmp_path, pg_engine, monkeypatch):
 
         @contextmanager
         def local_db(role):
+            """将各数据库角色指向当前隔离连接，避免触及实际运行库。"""
             yield conn, {}
 
         monkeypatch.setattr(runner, "connect", local_db)

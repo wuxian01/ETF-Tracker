@@ -29,10 +29,12 @@ from . import config, store
 
 
 def _print(title: str, result: dict) -> None:
+    """按任务标题输出中文 JSON，日期等非原生类型转为字符串。"""
     print(f"[{title}] " + json.dumps(result, ensure_ascii=False, default=str))
 
 
 def main(argv: list[str] | None = None) -> int:
+    """解析命令行并执行采集、重算或启动 Web 服务，返回进程退出码。"""
     parser = argparse.ArgumentParser(prog="app", description="ETF-Tracker 采集与查询")
     parser.add_argument("command", choices=[
         "init", "calendar", "daily", "minute", "quotes", "shares", "backfill-shares", "navs", "flow", "all", "update", "catchup", "serve",

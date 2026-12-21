@@ -40,14 +40,17 @@ class Blocked(ValueError):
 
 
 def encode(obj):
+    """将对象序列化为键顺序固定的紧凑 JSON，拒绝非有限数值。"""
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def digest(obj):
+    """计算规范化 JSON 的 SHA-256 摘要，供跨库和跨批次核对。"""
     return hashlib.sha256(encode(obj).encode()).hexdigest()
 
 
 def save(path, obj):
+    """在同目录写入并同步临时文件，再原子替换报告或进度文件。"""
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8") as f:
         f.write(encode(obj) + "\n")
         f.flush()
@@ -56,11 +59,13 @@ def save(path, obj):
 
 
 def readonly(path, *, frozen=False):
+    """返回自动关闭的只读 SQLite 连接，仅对静止备份启用不可变模式。"""
     suffix = "?mode=ro&immutable=1" if frozen else "?mode=ro"
     return closing(sqlite3.connect(path.resolve(strict=True).as_uri() + suffix, uri=True))
 
 
 def inspect_backup(path):
+    """检查快照完整性和表结构，生成包含校验值、行数及日期范围的清单。"""
     with path.open("rb") as f:
         sha = hashlib.file_digest(f, "sha256").hexdigest()
     with readonly(path, frozen=True) as db:
@@ -84,9 +89,11 @@ def inspect_backup(path):
 
 
 def backup(source: Path, folder: Path):
+    """在线复制已提交的 SQLite 数据至新目录，写入只读快照和清单，目录已存在时拒绝覆盖。"""
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     path = folder / "history.sqlite"
     with readonly(source) as db, closing(sqlite3.connect(path)) as dest:
+        # 通过在线备份读取已提交的 WAL 内容，单独复制主文件可能漏掉最近的写入。
         db.backup(dest)
         dest.execute("pragma journal_mode=delete")
     path.chmod(0o400)
@@ -96,6 +103,7 @@ def backup(source: Path, folder: Path):
 
 
 def checked(folder):
+    """重新核验快照与清单，返回文件路径和摘要，内容不符时阻断。"""
     manifest = json.loads((folder / "manifest.json").read_text())
     manifest.pop("created")
     path = folder / "history.sqlite"

@@ -9,6 +9,7 @@ from . import config
 
 
 def _safe_name(s: str) -> str:
+    """将原始数据目录名中的非常规字符替换为下划线。"""
     return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in s)
 
 

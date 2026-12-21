@@ -7,14 +7,17 @@ from .snapshot import Blocked, FIELDS, digest, save
 
 
 def sequence(conn):
+    """返回任务序列的当前值和调用标志，两者共同决定下一个编号。"""
     return list(conn.exec_driver_sql("select last_value,is_called from ingest_run_id_seq").one())
 
 
 def expected(source, plan):
+    """合并源数据与试算基线，重叠键沿用已核准的目标记录。"""
     return {t: rows | plan["baseline"][t] for t, rows in source.items()}
 
 
 def batches(source, plan, size):
+    """按依赖顺序分表生成待插入键的稳定批次，每批最多 size 行。"""
     for t, rows in source.items():
         keys = sorted(rows.keys() - plan["baseline"][t].keys())
         for start in range(0, len(keys), size):
@@ -22,12 +25,14 @@ def batches(source, plan, size):
 
 
 def final_sequence(rows, original):
+    """计算导入后安全的任务序列状态，保留已领先的编号。"""
     highest = max((r["id"] for r in rows["ingest_run"].values()), default=0)
     last, called = original
     return [highest, True] if highest >= last + int(called) else original
 
 
 def validate_progress(conn, db, plan, source, log, resume, size):
+    """复核候选库身份、已提交前缀和序列，返回可续跑的进度与批次，发现计划外变化则阻断。"""
     if db != plan["database"] or not plan["passed"]:
         raise Blocked("候选库身份变化或未通过试算")
     initial = dict(plan=digest(plan), size=size, completed=0, done=False)
@@ -61,12 +66,14 @@ def validate_progress(conn, db, plan, source, log, resume, size):
 
 
 def insert_batch(conn, t, records):
+    """在调用方事务中按固定列序插入一批记录，键冲突时由数据库拒绝。"""
     cols = FIELDS[t]
     sql = f"insert into {t} ({','.join(cols)}) values ({','.join(['%s'] * len(cols))})"
     conn.exec_driver_sql(sql, [tuple(r[c] for c in cols) for r in records])
 
 
 def execute(conn, db, plan, source, folder, *, resume=False, size=500):
+    """持有会话锁分批导入并保存进度，核对全表后校准序列，返回本次新增量和完成状态。"""
     log = folder / "progress.json"
     inserted = 0
     with collection_lock(conn) as acquired:
@@ -81,6 +88,7 @@ def execute(conn, db, plan, source, folder, *, resume=False, size=500):
             with conn.begin():
                 conn.exec_driver_sql("set transaction read write")
                 insert_batch(conn, t, records)
+            # 事务已提交后才能推进文件游标，否则回滚的记录会在续跑时被跳过。
             inserted += len(records)
             state.update(completed=i + 1, table=t, last=keys[-1], count=len(keys), checksum=digest(records))
             save(log, state)
@@ -94,6 +102,7 @@ def execute(conn, db, plan, source, folder, *, resume=False, size=500):
             current = sequence(conn)
             if current not in (plan["sequence"], end):
                 raise Blocked("任务序列在导入期间变化")
+            # 序列变更不会随事务回滚，必须等全表核对完成后再向前校准。
             if current != end:
                 conn.exec_driver_sql("select setval('ingest_run_id_seq',%s,true)", (end[0],))
         state.update(done=True, sequence=end)

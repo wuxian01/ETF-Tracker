@@ -12,6 +12,7 @@ from app.ingest import validate
 
 @pytest.fixture()
 def conn(pg_engine):
+    """提供含沪深两只样本基金的连接，用例结束后关闭连接。"""
     c = pg_engine.connect()
     writers.upsert_instruments(c, [
         {"code": "510300", "name": "沪深300ETF", "market": "SH", "index_name": "沪深300", "in_pool": 1},
@@ -22,6 +23,7 @@ def conn(pg_engine):
 
 
 def test_upsert_bar_is_idempotent(conn):
+    """验证同一行情键重复写入只保留一行。"""
     bar = {"ts": "2026-12-08", "open": 4.0, "high": 4.1, "low": 3.9, "close": 4.05,
            "volume": 1000.0, "amount": 405000.0}
     writers.upsert_bars(conn, "510300", "1d", [bar], source="test")
@@ -35,6 +37,7 @@ def test_upsert_bar_is_idempotent(conn):
 
 
 def test_upsert_share_is_idempotent_and_null_rejected_by_validation(conn):
+    """验证同源份额重复写入不增行，缺失份额被校验拒绝。"""
     row = {"trade_date": "2026-12-08", "shares": 1e10}
     writers.upsert_shares(conn, "510300", [row], source="sse", batch_id="t1")
     writers.upsert_shares(conn, "510300", [row], source="sse", batch_id="t2")
@@ -44,12 +47,14 @@ def test_upsert_share_is_idempotent_and_null_rejected_by_validation(conn):
 
 
 def test_window_sum_skips_missing_days():
+    """验证窗口求和跳过空值并正确统计有效天数。"""
     assert window_sum([], 5) == {"value": None, "days": 0, "window": 5}
     assert window_sum([None] * 5, 5)["value"] is None
     assert window_sum([1, 2, None, 4], 5) == {"value": 7, "days": 3, "window": 5}
 
 
 def test_flow_summaries_windows():
+    """验证今日、昨日和多日窗口从序列末端按正确范围汇总。"""
     s = flow_summaries([1, 2, 3, None, 5])
     assert s["today"] == {"value": 5, "days": 1, "window": 1}
     assert s["yesterday"] == {"value": None, "days": 0, "window": 1}
@@ -75,6 +80,7 @@ def test_flow_leaves_gap_uncovered(conn):
 
 
 def test_check_bars_rejects_unit_error_and_future_date():
+    """验证行情校验能识别成交量单位错误与未来日期。"""
     good = {"ts": "2026-12-08", "open": 4.06, "high": 4.1, "low": 4.045, "close": 4.088,
             "volume": 8590663.04, "amount": 3503951965}
     assert len(validate.check_bars([good])["ok"]) == 1

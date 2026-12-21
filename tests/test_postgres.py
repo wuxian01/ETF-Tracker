@@ -14,12 +14,14 @@ from tests.conftest import migrate
 
 
 def test_no_sqlite_fallback():
+    """验证连接配置缺失或不兼容时拒绝回落到 SQLite。"""
     for url in ("", "sqlite:///etf.db"):
         with pytest.raises(RuntimeError, match="DATABASE_URL"):
             store.build_engine(url)
 
 
 def test_migrations(pg_engine):
+    """验证结构升级和回退可重复执行并恢复预期表集合。"""
     migrate(pg_engine)
     tables = set(inspect(pg_engine).get_table_names())
     assert len(tables - {"alembic_version"}) == 11
@@ -30,6 +32,7 @@ def test_migrations(pg_engine):
 
 
 def test_rollback_and_lock(pg_engine):
+    """验证异常写入可回滚，会话锁在释放前排斥其他连接。"""
     with pg_engine.connect() as a, pg_engine.connect() as b:
         with pytest.raises(IntegrityError), store.transaction(a):
             writers.upsert_calendar(a, "SH", [("2026-01-01", 0)])
@@ -43,6 +46,7 @@ def test_rollback_and_lock(pg_engine):
 
 
 def test_raw_and_log(pg_engine):
+    """验证代码为空的同批原始文件重复登记时仅保留最新路径。"""
     with pg_engine.connect() as conn:
         for version in ("old", "new"):
             with store.transaction(conn):
@@ -51,7 +55,9 @@ def test_raw_and_log(pg_engine):
 
 
 def test_failure_log(pg_engine, monkeypatch):
+    """模拟份额采集失败，确认新连接能读取已提交的失败状态。"""
     def broken(*args):
+        """模拟上游请求抛出异常以触发失败日志。"""
         raise ValueError("fixture")
 
     monkeypatch.setattr(jobs.shares_adapter, "fetch_shares_for", broken)
@@ -62,6 +68,7 @@ def test_failure_log(pg_engine, monkeypatch):
 
 
 def test_api_and_cli(pg_engine, monkeypatch):
+    """用离线样本联测命令行补采与看板接口，核对重复执行、缺口和单位。"""
     from app import calendar
     from app.adapters import market, shares
 
@@ -70,19 +77,25 @@ def test_api_and_cli(pg_engine, monkeypatch):
     days = [(today - timedelta(days=i)).isoformat() for i in (2, 1, 0)]
 
     def calendar_fixture(conn):
+        """将样本连续三日标为开市日，让测试结果不受周末影响。"""
         with store.transaction(conn):
             writers.upsert_calendar(conn, "SH", [(d, 1) for d in days])
         return {"days": 3}
 
     monkeypatch.setattr(calendar, "refresh_calendar", calendar_fixture)
+    # 只采集两只样本，覆盖沪深两种市场。
     monkeypatch.setattr(jobs.config, "pool_codes", lambda: codes)
+    # 离线测试无需等待真实接口的请求间隔。
     monkeypatch.setattr(market, "throttle", lambda: None)
+    # 用固定价格和匹配的成交量额构造有效日线。
     monkeypatch.setattr(market, "daily_bars", lambda code: (
         [dict(ts=d, open=4, high=4, low=4, close=4, volume=10000, amount=4000000)
          for d in days], "fixture"))
+    # 固定净值，使申赎金额仅随份额差变化。
     monkeypatch.setattr(shares, "nav_history", lambda *args: [dict(trade_date=d, nav=4) for d in days])
 
     def fetch(pool, day, check):
+        """构造逐日递增的份额，并为深市基金保留一个交易日缺口。"""
         assert check(day)
         data = [(c, dict(trade_date=day, shares=100000000 + 20000000 * days.index(day)))
                 for c in pool if c != "159919" or day != days[1]]
@@ -92,6 +105,7 @@ def test_api_and_cli(pg_engine, monkeypatch):
     client = TestClient(app)
 
     def get(path):
+        """请求指定接口并断言成功，返回解析后的 JSON。"""
         response = client.get("/api/v1/" + path)
         assert response.status_code == 200, response.text
         return response.json()
@@ -133,6 +147,7 @@ def test_concurrent_revision(pg_engine):
         jobs.sync_instruments(conn)
 
     def write(shares):
+        """使用独立连接并发写入同一业务键以检验唯一约束。"""
         with pg_engine.begin() as conn:
             conn.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
             gate.wait(timeout=5)

@@ -41,6 +41,7 @@ def _with_retry(fn: Callable, attempts: int = 3, base_delay: float = 2.0):
 
 
 def _sina_symbol(code: str) -> str:
+    """给基金代码补上新浪接口要求的小写市场前缀。"""
     return ("sh" if code.startswith(("5", "6")) else "sz") + code
 
 
@@ -49,6 +50,7 @@ def _sina_symbol(code: str) -> str:
 def daily_bars_sina(code: str) -> list[dict]:
     """新浪日线（主源）。返回按日期升序的 bar 列表。"""
     import akshare as ak
+    # 每次重试重新请求新浪日线，避免复用上次失败的响应。
     df = _with_retry(lambda: ak.fund_etf_hist_sina(symbol=_sina_symbol(code)))
     out = []
     for r in df.itertuples(index=False):
@@ -65,6 +67,7 @@ def daily_bars_sina(code: str) -> list[dict]:
 def daily_bars_em(code: str, start: str, end: str) -> list[dict]:
     """东财日线（备选）。start/end 为 YYYYMMDD。"""
     import akshare as ak
+    # 将查询区间和复权参数绑定到同一次东财日线请求。
     df = _with_retry(lambda: ak.fund_etf_hist_em(symbol=code, period="daily", start_date=start, end_date=end, adjust=""))
     out = []
     for r in df.itertuples(index=False):
@@ -94,6 +97,7 @@ def daily_bars(code: str, start: str | None = None, end: str | None = None) -> t
 def minute_bars_em(code: str, period: str = "1", adjust: str = "") -> list[dict]:
     """东财分钟线（唯一源）。仅近 5 个交易日，不复权。返回 ts='YYYY-MM-DD HH:MM'。"""
     import akshare as ak
+    # 重试时重新获取东财分钟行情。
     df = _with_retry(lambda: ak.fund_etf_hist_min_em(symbol=code, start_date="1979-09-01 09:32:00", end_date="2038-12-31 15:00:00", period=period, adjust=adjust))
     out = []
     for r in df.itertuples(index=False):
@@ -109,6 +113,7 @@ def minute_bars_em(code: str, period: str = "1", adjust: str = "") -> list[dict]
 
 
 def minute_bars(code: str) -> tuple[list[dict], str]:
+    """返回东财分钟行情和来源标识，采集异常交给任务层处理。"""
     return minute_bars_em(code), "eastmoney"
 
 
@@ -117,6 +122,7 @@ def minute_bars(code: str) -> tuple[list[dict], str]:
 def spot_quotes(codes: list[str]) -> tuple[list[dict], str]:
     """盘中快照：东财 fund_etf_spot_em（限流时抛 RateLimited）。"""
     import akshare as ak
+    # 重试整张行情快照，成功后再筛选持仓池。
     df = _with_retry(lambda: ak.fund_etf_spot_em())
     want = set(codes)
     out = []
@@ -133,6 +139,7 @@ def spot_quotes(codes: list[str]) -> tuple[list[dict], str]:
 
 
 def _f(v) -> float | None:
+    """将行情字段转成浮点数，无法解析或为 NaN 时返回空值。"""
     try:
         f = float(v)
         return None if f != f else f
@@ -141,4 +148,5 @@ def _f(v) -> float | None:
 
 
 def throttle() -> None:
+    """按配置的秒数暂停当前线程，限制连续请求的频率。"""
     time.sleep(config.REQUEST_INTERVAL_SEC)

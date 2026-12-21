@@ -11,6 +11,7 @@ from . import store, writers
 
 
 def _weekday_dates(start: date, end: date) -> list[tuple[str, int]]:
+    """构造含首尾日期的日历，用周一至周五近似开市日。"""
     out = []
     d = start
     while d <= end:
@@ -47,6 +48,7 @@ def refresh_calendar(conn: Connection) -> dict:
 
 
 def is_trading_day(conn: Connection, d: date | None = None) -> bool:
+    """查上交所日历判断指定日期是否开市，缺记录时按工作日估算。"""
     d = d or date.today()
     row = query(conn, "SELECT is_open FROM trading_calendar WHERE market='SH' AND trade_date=%s", (d.isoformat(),)).fetchone()
     if row is None:
@@ -72,6 +74,7 @@ def recent_trading_days(conn: Connection, n: int, end: date | None = None) -> li
 
 
 def prev_trading_day(conn: Connection, d: str) -> str | None:
+    """查找严格早于指定日期的最近沪市开市日，无记录时返回空值。"""
     row = query(conn, "SELECT trade_date::text AS trade_date FROM trading_calendar WHERE market='SH' AND is_open=1 AND trade_date<%s ORDER BY trade_date DESC LIMIT 1",
         (d,)).fetchone()
     return row["trade_date"] if row else None

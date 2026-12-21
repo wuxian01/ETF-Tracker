@@ -8,6 +8,7 @@ depends_on = None
 
 
 def upgrade():
+    """创建 PostgreSQL 初始业务表、索引与唯一约束。"""
     op.execute("""
 CREATE TABLE instrument (
     code        TEXT PRIMARY KEY,
@@ -146,6 +147,7 @@ CREATE TABLE raw_file (
 
 
 def downgrade():
+    """按依赖逆序删除初始业务表，回退会同时移除表中数据。"""
     op.drop_table("raw_file")
     op.drop_table("ingest_run")
     op.drop_table("flow_daily")

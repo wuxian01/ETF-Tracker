@@ -7,6 +7,7 @@ PROXY_HOST="127.0.0.1"
 PROXY_PORT="7897"
 PROXY_URL="http://${PROXY_HOST}:${PROXY_PORT}"
 
+# 为当前会话和子进程设置代理，同时保留本机服务的直连配置。
 proxy-on() {
   export HTTP_PROXY="$PROXY_URL" HTTPS_PROXY="$PROXY_URL"
   export http_proxy="$PROXY_URL" https_proxy="$PROXY_URL"
@@ -15,11 +16,13 @@ proxy-on() {
   echo "代理已开启：$PROXY_URL（git 走全局配置，无需依赖此设置）"
 }
 
+# 清除代理地址，保留直连名单及 Git 自身配置。
 proxy-off() {
   unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
   echo "代理已关闭"
 }
 
+# 显示环境与 Git 的代理设置，并通过指定代理测试 GitHub 连通性。
 proxy-status() {
   echo "--- 环境变量 ---"
   echo "HTTPS_PROXY = ${HTTPS_PROXY:-未设置}"

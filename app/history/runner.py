@@ -16,6 +16,7 @@ MAPPING = "0001_pg/v1"
 
 
 def endpoint(role):
+    """读取指定角色的连接地址并限制库名，返回地址与预期库名，禁止隐式回落。"""
     var = {"live": "DATABASE_URL", "candidate": "CANDIDATE_URL", "restore": "RESTORE_URL"}[role]
     url = os.getenv(var)
     if not url:
@@ -28,6 +29,7 @@ def endpoint(role):
 
 
 def identity(conn, expected):
+    """核实实际连接的库名、模式和版本，返回绑定试算报告的数据库身份。"""
     row = conn.exec_driver_sql(
         "select current_database(),oid,current_schema(),current_setting('server_version_num') "
         "from pg_database where datname=current_database()").one()
@@ -40,6 +42,7 @@ def identity(conn, expected):
 
 @contextmanager
 def connect(role, *, write=False):
+    """提供已验证的连接和库身份，默认使用只读快照，仅允许候选库显式开启写事务。"""
     if write and role != "candidate":
         raise Blocked("仅候选库允许写入")
     if write:
@@ -60,12 +63,14 @@ def connect(role, *, write=False):
 
 
 def make_plan(source, issues, sha, db, base, seq):
+    """绑定快照、映射版本和候选库基线，生成可复验的逐表试算报告。"""
     return dict(mapping=MAPPING, snapshot=sha, database=db, sequence=seq,
                 baseline=base, baseline_hash=digest(base), source_hash=digest(source),
                 **classify(source, base, issues))
 
 
 def load_plan(path, source, issues, sha):
+    """根据当前源数据重新计算报告，缺失、失败或内容变化时阻止执行。"""
     if not path or not path.is_file():
         raise Blocked("请用 --report 指定已通过的试算报告")
     p = json.loads(path.read_text())
@@ -76,6 +81,7 @@ def load_plan(path, source, issues, sha):
 
 
 def run(args, path, sha):
+    """读取源记录，生成只读试算报告或核验已有报告后分派迁移操作。"""
     source, issues = read_source(path)
     if args.action == "plan":
         output = args.run / "plan.json"
@@ -85,6 +91,7 @@ def run(args, path, sha):
             live_hash, seq = digest(read_target(conn)), sequence(conn)
         with connect("candidate") as (conn, db):
             plan = make_plan(source, issues, sha, db, read_target(conn), sequence(conn))
+        # 即使表内容相同，自增序列也可能因已回滚的插入而变化。
         if (plan["baseline_hash"], plan["sequence"]) != (live_hash, seq):
             raise Blocked("候选库与运行库基线不一致，请重新建立快照")
         save(output, plan)
@@ -96,6 +103,7 @@ def run(args, path, sha):
 
 
 def dispatch(args, plan, source):
+    """选择执行、续跑、对账或增量检查，复验失败时保留诊断报告并阻断。"""
     if args.action == "check-live":
         return check_live(args, plan, source)
     if args.action in ("execute", "resume"):
@@ -120,6 +128,7 @@ def dispatch(args, plan, source):
 
 
 def check_live(args, plan, source):
+    """重新备份 SQLite 并比对原 PostgreSQL 基线与序列，出现增量时拒绝切换。"""
     from tempfile import TemporaryDirectory
     from pathlib import Path
     from .snapshot import backup

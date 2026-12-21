@@ -8,11 +8,13 @@ CENT = Decimal("0.01")
 
 
 def total(values):
+    """用十进制累加非空值，返回规范化字符串；整组为空时返回 None。"""
     nums = [Decimal(v) for v in values if v is not None]
     return format(sum(nums).normalize(), "f") if nums else None
 
 
 def metrics(data):
+    """按来源、日期和算法版本汇总核对指标，另列多来源分歧与各基金窗口有效天数。"""
     result = {}
     sources = defaultdict(dict)
     for t, value in [("share_daily", "shares"), ("nav_daily", "nav")]:
@@ -40,6 +42,7 @@ def metrics(data):
             covered=len(valid), flow=total(r["flow"] for r in valid),
             full=bool(pool) and pool.issubset({r["code"] for r in valid}))
     for group, rows in history.items():
+        # 按交易日升序排列，保证尾部切片取到最近记录。
         rows.sort(key=lambda r: r["trade_date"])
         for n in (1, 5, 20, "all"):
             window = rows if n == "all" else rows[-n:]
@@ -49,6 +52,7 @@ def metrics(data):
 
 
 def compare(table, left, right, differences):
+    """双向检查键和字段，将差异追加到 differences，金额按元标记是否超过一分钱。"""
     for k in sorted(left.keys() | right.keys()):
         if k not in left or k not in right:
             differences.append(dict(table=table, key=k, reason="缺失" if k in left else "额外",
@@ -66,10 +70,12 @@ def compare(table, left, right, differences):
 
 
 def reconcile(wanted, actual, target_only):
+    """核对预期并集与实库的全部记录及派生指标，返回明细、摘要与验收结果。"""
     differences, tables = [], {}
     with localcontext() as ctx:
         ctx.prec = 64
         for t, rows in wanted.items():
+            # 先比较单条业务记录，避免同一天方向相反的金额差异在汇总时抵消。
             compare(t, rows, actual[t], differences)
             tables[t] = dict(expected=len(rows), actual=len(actual[t]), digest=digest(actual[t]))
         before, after = metrics(wanted), metrics(actual)
