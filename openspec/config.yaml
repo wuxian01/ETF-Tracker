@@ -31,6 +31,7 @@ context: |
   - v0.2.1 只读导入 SQLite 备份，单独对账与恢复验证，不长期维护双数据库。
   - 渐进拆分 repositories 与 services，按交易日对齐，分版本汇总，标明覆盖率。后续按页迁移 Vue 3 + TypeScript。
   - 涨红跌绿（中国习惯），页面金额按亿展示，成交量按万手
+  - 遵守 AGENTS.md 的函数说明与关键代码注释约定。每个新增或修改的自有函数均须有中文说明，涵盖方法、回调和测试。函数内外关键代码段须就近说明原因和边界条件，逻辑变化时同步更新。
   - 改动后须运行 .venv/bin/python -m pytest tests/ -q
   - 日更用 python -m app update，补缺口用 python -m app catchup N
 skillsScope: project
@@ -44,10 +45,12 @@ rules:
     - 每条需求写出可观察结果，按适用范围覆盖正常、空值和异常场景。修改需求必须保留原有场景或明确调整其行为。
   tasks:
     - 使用编号复选框按依赖拆分实现和验收，每项关联能力及可复现的验证方式。
+    - 涉及自有代码时，在对应任务中列入函数说明和关键代码注释检查。
 operations:
   apply:
     guidance:
       - 从 v0.2.1 起必须先有用户对该变更方案的明确批准，逐项验证后才勾选任务。扩大范围先更新方案并审核。
+      - 逐个核对变更函数的说明及关键代码段注释，按 AGENTS.md 补齐并在 verification.md 记录检查范围和结果。
   archive:
     guidance:
       - 完成 verify 工作流，将场景、测试、结果和限制写入变更目录 verification.md。未完成或关键验证失败不得归档。
