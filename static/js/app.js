@@ -198,7 +198,24 @@
   $('poolSplitMetric').addEventListener('change', /* 切换成交量或成交额口径 */ function () { state.splitMetric = this.value; renderPoolSplit(); });
 
   /* ---------- ETF 份额与申赎页 ---------- */
-  /** 构建基金选择器和净申赎对比表，刷新选中基金详情。 */
+  /**
+   * 返回最近一次披露的份额和当前交易日可比变化，单位均为亿份。
+   * v2 的折算和缺口由后端判断，明确返回 null 时不能重新相减。
+   * 仅旧接口没有 shareChange 字段时沿用相邻位置差分。
+   */
+  function shareSummary(sn) {
+    var last = sn.shares.length - 1;
+    var idx = last;
+    while (idx >= 0 && sn.shares[idx] === null) { idx--; }
+    var delta = null;
+    if (idx >= 0 && idx === last) {
+      if (Array.isArray(sn.shareChange)) { delta = sn.shareChange[idx]; }
+      else if (idx > 0 && sn.shares[idx - 1] !== null) { delta = sn.shares[idx] - sn.shares[idx - 1]; }
+    }
+    return { index: idx, value: idx >= 0 ? sn.shares[idx] : null, delta: delta };
+  }
+
+  /** 构建基金选择器及对比表，同详情页共用后端可比份额变化。 */
   function renderEtf() {
     var pool = DAO().listPool();
     var sel = $('etfSelect');
@@ -212,9 +229,7 @@
     tb.innerHTML = '';
     pool.forEach(/* 按基金生成份额和多窗口净申赎行 */ function (e) {
       var f = DAO().flow(e.code), sn = DAO().shareNav(e.code);
-      var last = null, prev = null;
-      for (var i = sn.shares.length - 1; i >= 0; i--) { if (sn.shares[i] !== null) { last = sn.shares[i]; prev = i > 0 ? sn.shares[i - 1] : null; break; } }
-      var dShare = last !== null && prev !== null ? last - prev : null;
+      var summary = shareSummary(sn), last = summary.value, dShare = summary.delta;
       var tr = el('tr', 'clickable' + (e.code === state.etf ? ' selected' : ''));
       tr.innerHTML =
         '<td class="num">' + esc(e.code) + '</td>' +
@@ -228,7 +243,7 @@
     });
   }
 
-  /** 展示单只基金的份额、净值、申赎估算和成交额对比。 */
+  /** 按业务日对齐单只基金的份额、净值与估算，缺日不移动后续数据。 */
   function renderEtfDetail() {
     var code = state.etf, n = state.etfRange;
     var e = DAO().listPool().filter(/* 按当前代码匹配基金资料 */ function (x) { return x.code === code; })[0] || { code: code, name: code, index: '' };
@@ -236,9 +251,8 @@
     var name = esc(e.name) + '（' + esc(code) + '）';
 
     // 份额披露可能晚于行情，展示最后一次非空披露及其实际日期。
-    var lastShare = null, lastIdx = -1;
-    for (var i = sn.shares.length - 1; i >= 0; i--) { if (sn.shares[i] !== null) { lastShare = sn.shares[i]; lastIdx = i; break; } }
-    var dShare = lastIdx > 0 && sn.shares[lastIdx - 1] !== null ? lastShare - sn.shares[lastIdx - 1] : null;
+    var summary = shareSummary(sn), lastShare = summary.value, lastIdx = summary.index;
+    var dShare = summary.delta;
     $('etfKpis').innerHTML = kpiHtml([
       { k: name + ' 最新份额', v: U.fmtNum(lastShare, 2) + ' 亿份', s: lastIdx < 0 ? '份额待采集' : sn.dates[lastIdx] + ' 披露' },
       { k: '份额日变化', v: U.fmtSigned(dShare, 2) + ' 亿份', s: '较上一可比交易日', cls: U.pctClass(dShare) },
@@ -251,7 +265,13 @@
     chart('etfShareChart').setOption(U.shareTrendOption(sub), true);
     $('etfShareNote').textContent = !sn.retainFrom ? '暂无份额记录。' : '份额自 ' + sn.retainFrom + ' 起留存，之前区间留空。数据：' + sn.label + '。';
 
-    var fsub = { dates: f.dates.slice(from), flow: f.flow.slice(from) };
+    // 份额和估算的起点可能不同。按业务日期关联，缺失日不能挤占下一笔数据。
+    var flowByDate = new Map();
+    for (var j = 0; j < f.dates.length; j++) { flowByDate.set(f.dates[j], f.flow[j]); }
+    var axis = sub.dates.length ? sub.dates : f.dates.slice(-n);
+    var fsub = { dates: axis, flow: axis.map(/* 未披露当日保留空值 */ function (d) {
+      return flowByDate.has(d) ? flowByDate.get(d) : null;
+    }) };
     chart('etfFlowChart').setOption(U.flowTrendOption(fsub), true);
     $('etfFlowNote').textContent = '净申赎 = 相邻可比交易日份额差 × 当日单位净值。数据：' + f.label + '。';
     $('etfFlowSummary').innerHTML = '汇总（亿元）：今日 ' + U.fmtSigned(f.today.days ? f.today.value : null, 2) +

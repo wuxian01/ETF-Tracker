@@ -63,7 +63,10 @@ INDEX_ORDER = [
 ]
 
 # 净申赎估算口径版本；规则变化时递增，历史重算保留旧版本
-FLOW_METHOD_VERSION = "v1"
+# 仅隔离环境显式开启 v2。未升级的运行库仍走旧写入和计算路径。
+FLOW_METHOD_VERSION = os.environ.get("ETF_FLOW_METHOD", "v1")
+if FLOW_METHOD_VERSION not in ("v1", "v2"):
+    raise ValueError("ETF_FLOW_METHOD 只接受 v1 或 v2")
 
 
 def ensure_dirs() -> None:

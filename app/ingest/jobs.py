@@ -111,16 +111,17 @@ def ingest_minute_bars(conn: Connection, codes: list[str] | None = None) -> dict
 # ---------------- 快照 ----------------
 
 def ingest_quotes(conn: Connection, codes: list[str] | None = None) -> dict:
-    """写入最新行情快照和任务状态，返回处理行数，失败时附带异常信息。"""
+    """保存快照及实际来源，按实际更新数登记批次。无效或迟到行情不计入更新数。"""
     codes = codes or config.pool_codes()
     batch = store.new_batch_id()
     run_id = writers.start_run(conn, "quotes", date.today().isoformat(), "eastmoney", batch)
     try:
         quotes, src = market.spot_quotes(codes)
         with store.transaction(conn):
-            writers.upsert_quotes(conn, quotes)
-            writers.finish_run(conn, run_id, "ok" if quotes else "partial", len(quotes))
-        return {"status": "ok", "rows": len(quotes)}
+            rows = writers.upsert_quotes(conn, [dict(q, source=src) for q in quotes], batch)
+            status = "ok" if rows == len(codes) else "partial"
+            writers.finish_run(conn, run_id, status, rows)
+        return {"status": status, "rows": rows}
     except market.RateLimited as e:
         with store.transaction(conn):
             writers.finish_run(conn, run_id, "failed", 0, f"限流: {e}"[:500])

@@ -61,8 +61,17 @@ def upsert_bars(conn: Connection, code: str, freq: str, bars: list[dict], source
     return len(rows)
 
 
-def upsert_quotes(conn: Connection, quotes: list[dict]) -> int:
-    """按代码更新最新行情快照，返回处理的报价数。"""
+def upsert_quotes(conn: Connection, quotes: list[dict], batch_id=None) -> int:
+    """在调用者事务内写快照。v2 按代码顺序加锁避免交叉等待，返回实际更新数。
+
+    批次内的原始行号在排序前确定，保证拒绝行也能定位。旧库保留原写入格式。
+    """
+    from . import config, store
+
+    if config.FLOW_METHOD_VERSION == "v2":
+        batch = batch_id or store.new_batch_id()
+        ordered = sorted(enumerate(quotes), key=lambda item: item[1]["code"])
+        return sum(verified_quote(conn, q, batch, str(i)) for i, q in ordered)
     ts_now = now_iso()
     for q in quotes:
         conn.exec_driver_sql(
@@ -137,3 +146,52 @@ def record_raw(conn: Connection, batch_id: str, job: str, code: str | None, path
         "rows=excluded.rows, created_at=excluded.created_at",
         (batch_id, job, code, path, sha256, rows, now_iso()),
     )
+
+
+def verified_quote(conn, quote, batch, locator):
+    """持有事务时按源时点更新一只快照，返回实际变动行数。原件及拒绝原因同时入库。
+
+    例如 10:06 抓到的 10:00 行情不能替换已入库的 10:05 行情。两次源时间
+    相同且价格不同则记录争议，不用到达顺序解决争议。缺日期不能由本机补齐。
+    """
+    from datetime import datetime
+    from decimal import Decimal
+    from . import quality, store
+
+    code = quote["code"]
+    fields = ("price", "prev_close", "pct", "iopv", "premium", "volume", "amount")
+    values = [Decimal(str(quote[k])) if quote.get(k) is not None else None for k in fields]
+    instant = quality.source_time(quote.get("quote_time"))
+    fetched = datetime.now(store.SHANGHAI)
+    reason = None
+
+    # 首笔写入时快照行还不存在，先锁定标的，后来的事务才能读到完整的比较基准。
+    conn.exec_driver_sql("SELECT code FROM instrument WHERE code=%s FOR UPDATE", (code,)).one()
+    old = conn.exec_driver_sql("SELECT * FROM quote_latest WHERE code=%s FOR UPDATE", (code,)).first()
+    prior = (old.observed_at or quality.source_time(old.quote_time)) if old else None
+    if not instant or instant > fetched:
+        reason = "行情时点无效"
+    elif not all(v is None or v.is_finite() for v in values) or not values[0] or values[0] < 0:
+        reason = "行情数值无效"
+    elif prior and instant < prior:
+        reason = "行情迟到"
+    elif prior and instant == prior and values != [getattr(old, k) for k in fields]:
+        reason = "等时行情冲突"
+
+    quality.save(conn, code, "quote", instant.replace(tzinfo=None) if instant else None,
+                 "spot", batch, locator, quote, "元", value=None if reason else values[0],
+                 fetched=fetched, reason=reason)
+    if reason or instant == prior:
+        return 0
+    # 写入时再比较一次，防止较早的快照覆盖其他写入路径提交的较新时点。
+    return conn.exec_driver_sql("""INSERT INTO quote_latest
+        (code,price,prev_close,pct,iopv,premium,volume,amount,quote_time,fetched_at,source,status,observed_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON CONFLICT(code) DO UPDATE SET
+          price=excluded.price,prev_close=excluded.prev_close,pct=excluded.pct,
+          iopv=excluded.iopv,premium=excluded.premium,volume=excluded.volume,amount=excluded.amount,
+          quote_time=excluded.quote_time,fetched_at=excluded.fetched_at,source=excluded.source,
+          status=excluded.status,observed_at=excluded.observed_at
+        WHERE quote_latest.observed_at IS NULL OR quote_latest.observed_at<excluded.observed_at""",
+        (code, *values, instant.replace(tzinfo=None).isoformat(sep=" "), fetched,
+         quote.get("source", "eastmoney"), quote.get("status", "ok"), instant)).rowcount

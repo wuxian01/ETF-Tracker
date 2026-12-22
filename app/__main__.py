@@ -34,7 +34,7 @@ def _print(title: str, result: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """解析命令行并执行采集、重算或启动 Web 服务，返回进程退出码。"""
+    """解析命令并持锁采集或重算，Web 服务单独启动。v2 采集全失败返回非零退出码。"""
     parser = argparse.ArgumentParser(prog="app", description="ETF-Tracker 采集与查询")
     parser.add_argument("command", choices=[
         "init", "calendar", "daily", "minute", "quotes", "shares", "backfill-shares", "navs", "flow", "all", "update", "catchup", "serve",
@@ -63,6 +63,12 @@ def main(argv: list[str] | None = None) -> int:
         if not acquired:
             _print(args.command, {"status": "skipped", "reason": "已有采集进程在运行"})
             return 0
+        # v2 在同一把会话锁下切换整条采集路径，禁止用旧写入器污染兼容表。
+        if config.FLOW_METHOD_VERSION == "v2" and args.command not in ("init", "calendar", "flow", "quotes"):
+            from .ingest import verified
+            result = verified.run(conn, args.command, args.arg, args.force)
+            _print(args.command, result)
+            return int(result["status"] == "failed")
         if args.command == "init":
             n = jobs.sync_instruments(conn)
             c = cal.refresh_calendar(conn)

@@ -52,7 +52,13 @@ def compute_flow_for_code(conn: Connection, code: str) -> list[dict]:
 
 
 def recompute_flow(conn: Connection, codes: list[str] | None = None) -> dict[str, int]:
-    """重算指定代码（默认持仓池）的净申赎，写入 flow_daily。返回 {code: 有效条数}。"""
+    """按配置选择计算版本并返回各代码覆盖数，不跨版本替换历史金额。
+
+    默认处理持仓池。v2 必须在读取旧来源之前分流，防止用旧算法写入新版本。
+    """
+    if config.FLOW_METHOD_VERSION == "v2":
+        from .flow_v2 import recompute
+        return recompute(conn, codes or config.pool_codes())
     codes = codes or config.pool_codes()
     method = config.FLOW_METHOD_VERSION
     result: dict[str, int] = {}
