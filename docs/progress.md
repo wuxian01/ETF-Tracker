@@ -118,6 +118,10 @@
   - [ ] 5.2　已通过 75 项测试并核对 22 个场景，待前序版本验收后完成最终验证。
 
 - [ ] **v0.2.4 · 历史补齐与覆盖报告**　先补当前池，优先验证 2023 年以来的数据，有证据再向 2015 年延伸。逐只报告缺口、全池完整日及重算差异。
+  - [x] 已生成待审的[开发提案](../openspec/changes/v0-2-4-backfill-history-and-report-coverage/proposal.md)、[技术设计](../openspec/changes/v0-2-4-backfill-history-and-report-coverage/design.md)、两份增量规范及[16 项实施任务](../openspec/changes/v0-2-4-backfill-history-and-report-coverage/tasks.md)。实施进度 **0/16**。
+
+    **下一步**　审核补采范围、历史有效池分母和独立复算验收标准。批准后从隔离库基线与成分证据开始。
+
 
 ## 第三阶段 · 查询与看板
 
