@@ -6,7 +6,7 @@ from itertools import combinations
 
 from .normalize import (LISTED, SCHEMA, SPAN_DAYS, compare, inspect_window, iso, rows,
                         symbol, visibility)
-from .plan import ANCHORS, CODES, CORE, D, DAYS, GROUPS, SOURCES, T, preview
+from .plan import ANCHORS, CODES, CORE, D, DAYS, GROUPS, PREVIOUS, SLOTS, SOURCES, T, preview
 
 
 def report_state(verified=False, listed=False):
@@ -17,7 +17,12 @@ def report_state(verified=False, listed=False):
 
 
 def extra(entry, code, day):
-    """分开记录公告目录、累计快照及单分钟值，保留开盘集合竞价的额外时点。"""
+    """从目标代码原表提取目录、累计快照或分钟记录，返回逐项复核材料。
+
+    day 是分钟数据所属日。盘中仅把已经结束的分钟纳入缺口，例如 10:00:30
+    尚不能要求 10:01 的记录。无行情时间的快照保留未知，不能代替分钟数据。
+    全天分钟完整才输出合计，两种量纲假设留给日线对照，缺记录时不补零。
+    """
     records = list(rows(entry, code))
     name = entry["name"]
     if not records:
@@ -33,13 +38,17 @@ def extra(entry, code, day):
     # 右端点口径只用于定位待复核的时段，不能凭缺分钟推断停牌。
     grid = {f"{m // 60:02}:{m % 60:02}" for start in (570, 780)
             for m in range(start + 1, start + 121)}
+    # 时间戳使用请求开始时间，避免把接口传输期间经过的分钟误判为上游缺口。
+    expected = grid
+    if iso(entry.get("observed")) == day and len(entry["observed"]) >= 16:
+        expected = {m for m in grid if m <= entry["observed"][11:16]}
     ticks = [(str(r.get("时间")), r.get("成交量"), r.get("成交额")) for r in records]
     points = [s[11:16] for s, _, _ in ticks if iso(s) == day and len(s) >= 16]
     # 未核实全时段与竞价规则前仅给出原量假设，不将部分时段外推到全天。
-    result = dict(status="单分钟", ticks=ticks, missing=sorted(grid.difference(points)),
+    result = dict(status="单分钟", ticks=ticks, missing=sorted(expected.difference(points)),
                 outside=sorted(set(points) - grid), duplicates=len(points) - len(set(points)),
                   wrong_or_unknown=len(records) - len(points))
-    if not any(result[k] for k in ("missing", "outside", "duplicates", "wrong_or_unknown")):
+    if expected == grid and not any(result[k] for k in ("missing", "outside", "duplicates", "wrong_or_unknown")):
         try:
             volume = sum(Decimal(str(v)) for _, v, _ in ticks)
             amount = sum(Decimal(str(a)) for _, _, a in ticks)
@@ -112,22 +121,33 @@ def matrix(windows):
 
 
 def timing(batches):
-    """按上海时间逐个接口验证时窗，确保相同标的两次盘中观测至少相隔五分钟。"""
-    slots = [D + "T10:00", D + "T10:05", D + "T15:30", D + "T20:00", "2026-12-23T09:00"]
+    """按实际请求时间核验五轮观测，返回命中的批次、盘中间隔与完整性。
+
+    输入为已核验清单的批次映射。只接受 D 日的真实请求，次晨也必须查询 D。
+    两个盘中窗口有重叠，同一批不能充当两轮。例如 10:01 与 10:05 仅隔
+    四分钟，即使均在允许窗口内也不能判定完成。重试超窗同样保留为缺口。
+    """
+    slots = SLOTS
     hits = [[] for _ in slots]
     for label, batch in batches.items():
         p = batch["plan"]
         if not batch["live"] or p["group"] not in ("intraday", "close") or p["day"] != D:
             continue
-        records = [r for r in batch["records"] if not r["retry"]]
+        # 先核对全部调用是否在窗口内，再按每个品种的首个请求检查间隔。
+        records = batch["records"]
         if not records or any("observed" not in r for r in records):
+            continue
+        # 只有错误日志且没有有效返回的整轮不能证明现场可见性。
+        if not any(r.get("status") == "有表" for r in records):
             continue
         times = [datetime.fromisoformat(r["observed"]) for r in records]
         for i, slot in enumerate(slots):
             if (i < 2) == (p["group"] == "intraday") and all(
                 abs((t - datetime.fromisoformat(slot + "+08:00")).total_seconds()) <= 600 for t in times
             ):
-                hits[i].append((label, times))
+                first_calls = [t for r, t in zip(records, times) if not r["retry"]]
+                if first_calls:
+                    hits[i].append((label, first_calls))
     pair = any(all((b - a).total_seconds() >= 300 for a, b in zip(first, second, strict=True))
                for _, first in hits[0] for _, second in hits[1])
     return dict(slots={s: [n for n, _ in h] for s, h in zip(slots, hits)},
@@ -135,7 +155,12 @@ def timing(batches):
 
 
 def summarize(batches):
-    """按批次证据号重建明细、缺口和候选建议，只有真实完整批次参与机器验收。"""
+    """将已校验的本地批次转换为按来源、日期和样本拆分的复验结果。
+
+    仅真实批次计入验收。对每轮按原计划检查调用顺序，缺失或错配抛出 ValueError。
+    日期归属按清单记录，跨日查询仍针对 D。首次可见只给上界，未经证实的
+    失败不能产生下界。返回的 passed 仅反映机器检查，正文与现场数据仍须复核。
+    """
     windows, extended, log = [], [], []
     attempted, required, stops = set(), {}, {}
     versions = {}
@@ -169,10 +194,10 @@ def summarize(batches):
                     continue
                 w = inspect_window(entry, code, *window(entry, group, day))
                 windows.append(dict(base, **w))
-                if live and group == "close":
+                if live and group == "close" and day == D:
                     state = w["status"][day]
                     # 只有目标的确定历史行可证仍止于前一日，超时、空表和错日均不作下界。
-                    if name == "sina" and w["actual"] and w["actual"][1] == T and day == D:
+                    if name == "sina" and w["actual"] and w["actual"][1] == PREVIOUS and day == D:
                         state = "未披露"
                     observations[f"{code}/{name}/{day}"].append((entry["finished"], state))
     core, slots = matrix(windows), timing(batches)

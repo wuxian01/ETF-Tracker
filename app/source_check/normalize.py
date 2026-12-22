@@ -4,12 +4,12 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
-from .plan import ANCHORS, DAYS, D, T
+from .plan import ANCHORS, DAYS, D, NEXT, PREVIOUS, T
 
 LISTED = {"510300": "2012-05-28", "510050": "2005-02-23",
           "159919": "2012-05-28", "159915": "2011-12-09"}
 # 此处只有本次已核实的离散日期，不能用工作日推断历史覆盖。
-OPEN = {*ANCHORS, *DAYS, D, "2026-12-23"}
+OPEN = {*ANCHORS, *DAYS, PREVIOUS, D, NEXT}
 # 固定窗口已逐日对照交易所休市公告和 dec21_recent/1 的 125 个交易日。
 CLOSED = {"2026-09-25", *(f"2026-10-{i:02}" for i in range(1, 8))}
 DATES = [date(2026, 6, 21) + timedelta(days=i) for i in range(184)]

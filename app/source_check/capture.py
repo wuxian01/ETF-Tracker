@@ -78,7 +78,12 @@ def failure(exc):
 
 
 def collect(plan, folder, request=fetch, sleep=time.sleep):
-    """顺序执行请求并逐条落盘；异常中断的目录保留已有记录，不生成通过证明。"""
+    """按计划串行取证并返回实际调用次数，重试也计入预算。
+
+    folder 必须是未使用的新目录。每次请求保存开始时间、状态、耗时及可用的原表。
+    现场轮次可指定带时区的 deadline，节流或退避后重新检查，超时则保留未测项。
+    例如 10:10:01 已超过第一轮窗口，不再启动请求。中断时不覆盖旧证据。
+    """
     if not 1 <= plan["budget"] <= 120:
         raise ValueError("预算应在 1 至 120 之间")
     folder.mkdir(parents=True, mode=0o700, exist_ok=False)
@@ -109,6 +114,10 @@ def collect(plan, folder, request=fetch, sleep=time.sleep):
                 break
             if attempts:
                 sleep(10 if retry else 2)
+            # 退避可能跨过采样窗口，超窗不能拿稍后的数据冒充原时点。
+            if plan.get("deadline") and datetime.now(ZONE) > datetime.fromisoformat(plan["deadline"]):
+                entry["status"] = "超窗未测"
+                break
             attempts += 1
             entry.update(id=attempts, observed=now())
             start = time.monotonic()

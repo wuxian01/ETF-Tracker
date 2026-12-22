@@ -156,11 +156,11 @@ def test_extensions_and_gate(tmp_path, monkeypatch, capsys):
 
 
 def test_clocks():
-    """同一轮不能兼算两次，盘中相隔至少五分钟才满足双样本条件。"""
+    """模拟同轮重复与五分钟后独立观测，仅后者满足双采样，防止重复计数。"""
     b = dict(live=True, plan=preview("intraday", D),
-             records=[dict(retry=0, observed=D + "T10:00:00+08:00")])
+             records=[dict(retry=0, status="有表", observed=D + "T10:00:00+08:00")])
     assert not timing({"a": b})["pair"]
-    later = dict(b, records=[dict(retry=0, observed=D + "T10:05:00+08:00")])
+    later = dict(b, records=[dict(retry=0, status="有表", observed=D + "T10:05:00+08:00")])
     assert timing({"a": b, "b": later})["pair"]
 
 
