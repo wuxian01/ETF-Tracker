@@ -71,8 +71,8 @@ def test_old(pg_engine, tmp_path):
 def test_upgrade_preserves_keys(pg_engine):
     """旧库两次升级，逐键确认行数金额不变，旧日历没有自动获得可信标识。"""
     before = seed_old(pg_engine)
-    migrate(pg_engine)
-    migrate(pg_engine)
+    migrate(pg_engine, "0002_quality")
+    migrate(pg_engine, "0002_quality")
     with pg_engine.connect() as c:
         assert baseline(c) == before
         assert c.exec_driver_sql("SELECT evidence FROM quality_issue WHERE reason='来源待核'").scalar_one() == "share_daily/sse+szse"
