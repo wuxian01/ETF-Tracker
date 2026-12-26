@@ -243,6 +243,12 @@ TODO.md
 # 私有数据源验证原表及诊断清单
 data/source-check/
 
+# 新版首页构建和浏览器验证产物
+frontend/node_modules/
+frontend/test-results/
+frontend/playwright-report/
+static/home/
+
 AGENTS.md
 
 .agents/*
