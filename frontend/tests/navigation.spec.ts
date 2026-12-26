@@ -7,4 +7,3 @@ test('旧片段书签转到旧入口',async({page})=>{
   await page.goto('/#etf')
   await expect(page).toHaveURL(/\/legacy#etf$/)
 })
-

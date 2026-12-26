@@ -47,4 +47,3 @@ test('刷新竞态与图表失败',async({page})=>{
   await expect(page.getByText('暂无适用批次')).toBeVisible()
   expect(calls).toBeGreaterThanOrEqual(2)
 })
-

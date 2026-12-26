@@ -6,4 +6,3 @@ import './style.css'
 const legacy=new Set(['pool','etf','compare','status'])
 if(legacy.has(location.hash.slice(1))) location.replace('/legacy'+location.hash)
 else createApp(App).mount('#app')
-

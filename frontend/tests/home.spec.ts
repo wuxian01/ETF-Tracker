@@ -73,4 +73,3 @@ test('明细失败、重试、缺金额与批次不符',async({page})=>{
   await page.getByRole('button',{name:'重试明细'}).click()
   await expect(page.locator('table')).toBeVisible()
 })
-

@@ -5,4 +5,3 @@ import { GridComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 use([BarChart,GridComponent,CanvasRenderer])
 export { init }
-

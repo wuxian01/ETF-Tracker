@@ -42,4 +42,3 @@ def test_frontend_contract(pg_engine):
     dest=__import__("pathlib").Path("/tmp/etf040-contract")
     dest.mkdir(exist_ok=True)
     (dest/"postgres-contract.json").write_text(json.dumps(dict(summary=summary,page=page)),encoding="utf-8")
-

@@ -22,4 +22,3 @@ test('图表故障、键盘与独立缺失',async({page})=>{
   await expect(page.getByRole('combobox')).toHaveValue('turnover')
   await expect(page.locator('tbody tr').first()).toContainText('—')
 })
-

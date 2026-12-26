@@ -34,4 +34,3 @@ export function groups(rows:Row[],key:'netFlow'|'turnover',metric:Metric):Group[
   if(count!==metric.effectiveCount || (metric.amount===null ? count!==0 : !total.eq(metric.amount))) throw Error('分组与汇总无法核对')
   return all
 }
-
