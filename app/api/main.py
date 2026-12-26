@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+import logging
+import os
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -42,7 +44,15 @@ def db():
 
 @app.get("/")
 def index() -> FileResponse:
-    """返回看板首页，脚本和图表资源由静态目录提供。"""
+    """按本机验收配置选择首页，缺新版产物时记录诊断并回到旧页。
+
+    默认使用旧首页。该配置供隔离环境切换演练，正式切换等待真实批次验收。
+    """
+    built = STATIC_DIR / "home" / "index.html"
+    if os.environ.get("ETF_HOME_PREVIEW_DEFAULT") == "1":
+        if built.is_file():
+            return FileResponse(built)
+        logging.getLogger(__name__).warning("新版首页产物缺失，使用旧首页")
     return FileResponse(STATIC_DIR / "index.html")
 
 
@@ -130,3 +140,18 @@ def runs(limit: int = Query(30, ge=1, le=500)) -> dict:
 
 
 statistics.register(app, db)
+
+
+@app.get("/preview/home")
+def preview_home() -> FileResponse:
+    """提供独立新版首页预览。缺产物时明确返回服务不可用，方便定位构建遗漏。"""
+    built = STATIC_DIR / "home" / "index.html"
+    if not built.is_file():
+        raise HTTPException(503, "请先构建新版首页")
+    return FileResponse(built)
+
+
+@app.get("/legacy")
+def legacy_home() -> FileResponse:
+    """保留旧站入口及原有片段导航，供新版验证和回退期间继续访问。"""
+    return FileResponse(STATIC_DIR / "index.html")
