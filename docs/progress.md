@@ -161,9 +161,9 @@
 ## 第三阶段 · 查询与看板
 
 - [ ] **v0.3.0 · 查询与统计服务**　提供指定日期、汇总、明细和覆盖信息，验证汇总与明细相符，历史查询不引入未来数据。
-  - [x] 已生成 [OpenSpec 方案](../openspec/changes/v0-3-0-query-and-statistics/proposal.md)，11 项实施任务待审核。
+  - [x] 已生成 [OpenSpec 方案](../openspec/changes/v0-3-0-query-and-statistics/proposal.md)，已复核冻结字段与四个接口的验收口径。[实施清单](../openspec/changes/v0-3-0-query-and-statistics/tasks.md) 共 16 项，已完成 0 项。
 
-    **下一步**　审核查询契约、历史资料可见日与统计口径。
+    **下一步**　审核[修订设计](../openspec/changes/v0-3-0-query-and-statistics/design.md)。批准后从 1.1 固定旧 API 契约开始；前 14 项可用隔离库验证，第 15 项等待 v0.2.4 真实批次验收，第 16 项完成版本验证。
 
 - [ ] **v0.4.0 · 新版首页**　使用 Vue 3、TypeScript、Vite 和 ECharts，适配桌面与手机，首页核心请求目标不超过 6 次。
 - [ ] **v0.4.1 · 详情与数据状态**　支持日期选择、区间联动、来源说明及失败重试，逐字段核对后再退役旧入口。
