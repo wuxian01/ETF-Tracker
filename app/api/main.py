@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import config, store
 from ..store import query
-from . import queries
+from . import queries, statistics
 
 STATIC_DIR = Path(__file__).resolve().parent.parent.parent / "static"
 
@@ -127,3 +127,6 @@ def runs(limit: int = Query(30, ge=1, le=500)) -> dict:
     """按任务编号倒序返回最近的采集日志，最多返回 limit 条。"""
     with db() as conn:
         return {"items": queries.ingest_runs(conn, limit)}
+
+
+statistics.register(app, db)

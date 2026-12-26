@@ -120,7 +120,7 @@ def create(conn, start, end, facts, codes=None, fields=CORE, budget=120, sources
         raise ValueError("日期、字段或预算无效")
     historical = sorted({r["code"] for r in facts if r["kind"]=="pool" and r["value"]!="out"
                          and r["start"]<=end and (not r.get("end") or r["end"]>start)})
-    pool = records(conn,"""SELECT code,market,listed_date,in_pool FROM instrument WHERE
+    pool = records(conn,"""SELECT code,name,market,listed_date,in_pool FROM instrument WHERE
         in_pool=1 OR code=ANY(%s) ORDER BY code""",(historical,))
     if set(historical)-{r["code"] for r in pool}:
         raise ValueError("历史池存在未初始化的标的")
@@ -140,6 +140,13 @@ def create(conn, start, end, facts, codes=None, fields=CORE, budget=120, sources
         axis[market] = calendar_axis(conn,market,start,end,facts)
     plan = dict(start=start,end=end,pool=pool,facts=facts,calendar=axis,indices=indices,
                 fields=sorted(set(fields)),budget=budget,method="v2",full_codes=full_codes,sources=sorted(set(sources)))
+    # 单独冻结数据库日历，查询可排除当时尚未公开的补录资料。
+    plan["calendar_base"] = {}
+    for market, days in axis.items():
+        rows = conn.exec_driver_sql("""SELECT trade_date,is_open FROM trading_calendar
+            WHERE market=%s AND confidence='verified' AND trade_date BETWEEN %s AND %s""",
+            (market,min(days),end))
+        plan["calendar_base"][market] = {str(d): "open" if flag else "closed" for d,flag in rows}
     items = []
     for shard in shards(plan):
         if shard["source"]=="sina" and "sina" not in sources and "em" in sources:

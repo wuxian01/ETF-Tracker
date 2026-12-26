@@ -19,20 +19,21 @@ def freeze(conn, ident):
     codes = [p["code"] for p in plan["pool"]]
     begin = min(min(axis) for axis in plan["calendar"].values())
     params = (codes,begin,plan["end"])
-    values = records(conn,"""SELECT e.code,e.ts::date AS day,e.kind,e.value,o.digest,o.batch
+    # 成交额与收盘价来自同一有效观测，避免用另一来源的日线补齐成交额。
+    values = records(conn,"""SELECT e.code,e.ts::date AS day,e.kind,e.value,e.payload->>'元' AS amount,o.digest,o.batch
         FROM effective_record e JOIN source_observation o ON o.id=e.observation_id
-        WHERE e.method='v2' AND e.freq='1d' AND e.code=ANY(%s) AND e.ts::date BETWEEN %s AND %s
+        WHERE e.method='v2' AND e.freq='1d' AND e.adj='none' AND e.code=ANY(%s) AND e.ts::date BETWEEN %s AND %s
         ORDER BY 1,2,3""",params)
     flows = records(conn,"""SELECT code,trade_date AS day,flow,cover FROM flow_daily WHERE method='v2'
         AND code=ANY(%s) AND trade_date BETWEEN %s AND %s ORDER BY 1,2""",params)
-    events = records(conn,"""SELECT code,effective_date AS day,ratio,status,reference FROM share_event
+    events = records(conn,"""SELECT code,effective_date AS day,announced,ratio,status,reference FROM share_event
         WHERE code=ANY(%s) AND effective_date BETWEEN %s AND %s ORDER BY 1,2,reference""",params)
     issues = records(conn,"""SELECT code,kind,key_text,reason,evidence FROM quality_issue
         WHERE method='v2' AND resolution IS NULL AND code=ANY(%s) ORDER BY 1,2,3,4,5""",(codes,))
     requests = [dict(r) for r in conn.exec_driver_sql("""SELECT task,state,attempts,history,
         evidence->>'digest' AS digest,evidence->'points' AS points FROM history_request
         WHERE plan=%s ORDER BY id""",(ident,)).mappings()]
-    payload = dict(plan=plan,plan_id=ident,baseline=baseline,values=values,flows=flows,
+    payload = dict(format_version=2,plan=plan,plan_id=ident,baseline=baseline,values=values,flows=flows,
                    events=events,issues=issues,requests=requests)
     key = digest(payload)
     conn.exec_driver_sql("INSERT INTO history_snapshot(digest,plan,payload) VALUES (%s,%s,%s::jsonb) ON CONFLICT DO NOTHING",
