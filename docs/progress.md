@@ -251,6 +251,10 @@
 
 - [ ] **v0.4.1 · 详情与数据状态**　支持日期选择、区间联动、来源说明及失败重试，逐字段核对后再退役旧入口。
 
+  - [x] 已生成[开发方案](../openspec/changes/v0-4-1-instrument-and-data-status/proposal.md)、[接口与迁移设计](../openspec/changes/v0-4-1-instrument-and-data-status/design.md)及[16 项任务](../openspec/changes/v0-4-1-instrument-and-data-status/tasks.md)，实施进度 0/16。
+
+    **下一步**　审核单只区间、批次目录及状态接口。批准后可实施前 14 项隔离验证，最后两项等待 v0.2.4、v0.3.0、v0.4.0 最终验收。
+
 ## 第四阶段 · 历史与持仓
 
 - [ ] **v0.5.0 · 历史分析与导出**　提供申赎排行、历史明细、热力图和周期统计，核对图表、CSV 与 Excel 的口径。
