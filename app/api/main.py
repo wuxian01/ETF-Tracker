@@ -167,3 +167,9 @@ def preview_instrument(code: str) -> FileResponse:
 def preview_status() -> FileResponse:
     """返回独立状态页预览入口，生产默认页仍遵循原有切换配置。"""
     return preview_home()
+
+
+@app.get("/preview/history")
+def preview_history() -> FileResponse:
+    """返回历史分析的预览入口，缺少构建产物时沿用预览页面的 503 约定。"""
+    return preview_home()

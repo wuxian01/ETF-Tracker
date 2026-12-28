@@ -155,7 +155,7 @@ def register(app, db):
             return respond(conn,request.query_params,"statistics")
 
     # 新查询复用本模块的参数校验器，待路由注册时导入以避免模块初始化循环。
-    from . import detail_queries, data_status
+    from . import detail_queries, data_status, history_analysis, history_export
 
     @router.get("/snapshots")
     def snapshots(request: Request):
@@ -174,5 +174,21 @@ def register(app, db):
         """同次读取当前各字段新鲜度和最近任务窗口，全部操作为只读。"""
         with db() as conn:
             return data_status.current_status(conn, request.query_params)
+
+    @router.get("/history")
+    def history(request: Request):
+        """返回历史分析的表格列、规范筛选与固定批次数据，只读取隔离快照。"""
+        with db() as conn:
+            return history_analysis.analysis(conn, request.query_params)
+
+    @router.get("/history/export")
+    def export_history(request: Request):
+        """先在只读事务中固定分析结果，结束事务后生成完整下载文件。"""
+        format_name = request.query_params.get("format")
+        if format_name not in ("csv", "xlsx"):
+            fail("format")
+        with db() as conn:
+            result = history_analysis.analysis(conn, request.query_params, exporting=True)
+        return history_export.download(result, format_name)
 
     app.include_router(router)

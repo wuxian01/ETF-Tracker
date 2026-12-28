@@ -71,6 +71,30 @@ def catalogue(conn, params):
     return dict(items=items, nextCursor=cursor)
 
 
+def instrument_day(snapshot, product, day, scope, item, facts):
+    """判断单只标的在指定上海业务日的状态及应测分母是否可核实。
+
+    item 是同批次日级贡献，可为空。facts 已按业务日筛选可见资料。
+    已退出或尚未上市的代码没有应测键，即使当日交易日历未知。
+    """
+    market_state = snapshot.calendar(product["market"], day)
+    code = product["code"]
+    groups = applicable(facts, "pool", code, day)
+    listed = applicable(facts, "listing", code, day)
+    membership_known = scope == "current" or len(groups) == 1 or (
+        not groups and applicable(facts, "roster", "*", day) == {"complete"})
+    listing_known = len(listed) == 1 or (not listed and bool(product.get("listed_date")))
+    excluded = listed == {"out"} or bool(product.get("listed_date") and day < product["listed_date"])
+    if membership_known:
+        excluded = excluded or (str(product["in_pool"]) != "1" if scope == "current" else scope not in groups)
+    # 已明确退出或尚未上市的日期没有应测键，不能因日历缺口制造未知分母。
+    day_known = membership_known and listing_known and (excluded or market_state != "unknown")
+    status = market_state
+    if item is None and market_state != "closed":
+        status = "outside_scope" if day_known and excluded else "unknown"
+    return status, day_known
+
+
 def series(conn, code, params):
     """在单个不可变批次内返回逐日单只解释和区间已知合计。
 
@@ -110,22 +134,8 @@ def series(conn, code, params):
         _, rows, registered = snapshot.daily(day, scope)
         visible = visible or code in registered
         item = next((r for r in rows if r["code"] == code), None)
-        facts = snapshot.facts(day)
-        market_state = snapshot.calendar(product["market"], day)
-        groups = applicable(facts, "pool", code, day)
-        listed = applicable(facts, "listing", code, day)
-        membership_known = scope == "current" or len(groups) == 1 or (
-            not groups and applicable(facts, "roster", "*", day) == {"complete"})
-        listing_known = len(listed) == 1 or (not listed and bool(product.get("listed_date")))
-        excluded = listed == {"out"} or bool(product.get("listed_date") and day < product["listed_date"])
-        if membership_known:
-            excluded = excluded or (str(product["in_pool"]) != "1" if scope == "current" else scope not in groups)
-        # 已明确退出或尚未上市的日期没有应测键，不能因日历缺口制造未知分母。
-        day_known = membership_known and listing_known and (excluded or market_state != "unknown")
-        status = market_state
-        if item is None and market_state != "closed":
-            status = "outside_scope" if day_known and excluded else "unknown"
-        if market_state != "closed":
+        status, day_known = instrument_day(snapshot, product, day, scope, item, snapshot.facts(day))
+        if status != "closed":
             known = known and day_known
             if item is not None:
                 contributions.append(item)
