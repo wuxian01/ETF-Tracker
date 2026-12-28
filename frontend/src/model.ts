@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js'
 
 export interface Metric { amount: string|null; effectiveCount:number; expectedCount:number|null; coverageRate:number|null; status:string }
-export interface Summary { snapshotId:string|null; date:string|null; generatedAt:string|null; scope:string; method:string; status:string; sampleScope?:string; netFlow?:Metric; turnover?:Metric }
+export interface Summary { snapshotId:string|null; date:string|null; generatedAt:string|null; scope:string; method:string; status:string; gaps?:string[]; sampleScope?:string; netFlow?:Metric; turnover?:Metric }
 export interface Row { code:string; index:string[]; netFlow:string|null; turnover:string|null; netApplicable:boolean; turnoverApplicable:boolean }
 export interface Page extends Summary { items:Row[]; nextCursor:string|null }
 export interface Group { name:string; amount:Decimal|null; count:number }

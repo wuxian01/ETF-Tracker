@@ -155,3 +155,15 @@ def preview_home() -> FileResponse:
 def legacy_home() -> FileResponse:
     """保留旧站入口及原有片段导航，供新版验证和回退期间继续访问。"""
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/preview/instruments/{code}")
+def preview_instrument(code: str) -> FileResponse:
+    """返回单只详情 SPA 入口。代码由读接口按批次核验，缺资源时返回明确 503。"""
+    return preview_home()
+
+
+@app.get("/preview/status")
+def preview_status() -> FileResponse:
+    """返回独立状态页预览入口，生产默认页仍遵循原有切换配置。"""
+    return preview_home()

@@ -89,7 +89,7 @@ onBeforeUnmount(()=>{ /* 页面离开后取消请求，阻止已销毁组件接�
 
 <template>
   <div class="shell">
-    <header><a class="brand" href="/preview/home">ETF 观察<span>每日看板</span></a><a href="/legacy">旧版看板</a></header>
+    <header><a class="brand" href="/preview/home">ETF 观察<span>每日看板</span></a><nav><a href="/preview/status">数据状态</a> <a href="/legacy">旧版看板</a></nav></header>
     <main>
       <div class="heading"><div><p>跟踪池日终数据</p><h1>{{ summary?.date ?? '每日资金观察' }}</h1></div><button @click="refresh">刷新数据</button></div>
       <p class="meta" v-if="summary">批次生成 {{ timestamp(summary.generatedAt) }}（上海）<span v-if="summary.sampleScope==='sample'"> · 试点样本</span></p>
@@ -110,6 +110,7 @@ onBeforeUnmount(()=>{ /* 页面离开后取消请求，阻止已销毁组件接�
         <p role="alert" v-if="detailError">{{ detailError }} <button @click="retry">重试明细</button></p>
         <div class="columns" v-else-if="grouped.length"><Chart :groups="grouped"/><table><caption>按元核对后的已知贡献</caption><thead><tr><th>跟踪指数</th><th>亿元</th><th>有效只数</th></tr></thead><tbody><tr v-for="g in grouped" :key="g.name"><th>{{ g.name }}</th><td :title="g.amount?.toString()+' 元'">{{ amount(g.amount?.toString()) }}</td><td>{{ g.count }}</td></tr></tbody></table></div>
       </section>
+      <section v-if="summary?.snapshotId && rows.length"><h2>基金详情</h2><div class="code-links"><a v-for="row in rows" :key="row.code" :href="'/preview/instruments/'+row.code+'?snapshotId='+summary.snapshotId+'&date='+summary.date+'&start='+summary.date+'&end='+summary.date+'&scope='+summary.scope+'&method='+summary.method">{{ row.code }}</a></div></section>
       <footer>金额为 ETF 整体净申赎估算。机构标签仅表示历史披露关系。</footer>
     </main>
   </div>

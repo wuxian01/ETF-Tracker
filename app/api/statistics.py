@@ -127,7 +127,7 @@ def respond(conn, params, view, code=None):
 
 
 def register(app, db):
-    """将四条 GET 路由绑定到应用的只读事务工厂，沿用旧接口的事务隔离级别。"""
+    """将冻结查询与当前状态路由绑定到应用的只读事务工厂，所有响应沿用一致性隔离级别。"""
     router = APIRouter(prefix="/api/v2")
 
     @router.get("/summary")
@@ -153,5 +153,26 @@ def register(app, db):
         """在同批闭区间中逐日计算，对日历未知行保留显式状态。"""
         with db() as conn:
             return respond(conn,request.query_params,"statistics")
+
+    # 新查询复用本模块的参数校验器，待路由注册时导入以避免模块初始化循环。
+    from . import detail_queries, data_status
+
+    @router.get("/snapshots")
+    def snapshots(request: Request):
+        """分页返回冻结范围和代码；每次只查询小型计划字段，摘要可跨请求重放。"""
+        with db() as conn:
+            return detail_queries.catalogue(conn, request.query_params)
+
+    @router.get("/instruments/{code}/series")
+    def instrument_series(request: Request, code: str):
+        """返回单批闭区间单只贡献，拒绝跨批补齐及未知对象。"""
+        with db() as conn:
+            return detail_queries.series(conn, code, request.query_params)
+
+    @router.get("/data-status")
+    def status(request: Request):
+        """同次读取当前各字段新鲜度和最近任务窗口，全部操作为只读。"""
+        with db() as conn:
+            return data_status.current_status(conn, request.query_params)
 
     app.include_router(router)
