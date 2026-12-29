@@ -249,8 +249,8 @@ frontend/test-results/
 frontend/playwright-report/
 static/home/
 
+# 本地开发规范和代理说明
+/openspec/
+AGENT.md
 AGENTS.md
-
 .agents/*
-
-openspec/*

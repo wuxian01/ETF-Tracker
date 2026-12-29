@@ -21,13 +21,18 @@ def test_no_sqlite_fallback():
 
 
 def test_migrations(pg_engine):
-    """验证升级后十八张业务表和版本表可重复恢复，回退至空库不残留对象。"""
+    """验证空库到披露版本每个节点可重复升级，回退后仅保留版本表。"""
     migrate(pg_engine)
     tables = set(inspect(pg_engine).get_table_names())
-    assert len(tables - {"alembic_version"}) == 18
+    assert len(tables - {"alembic_version"}) == 22
     migrate(pg_engine, "base")
     assert inspect(pg_engine).get_table_names() == ["alembic_version"]
-    migrate(pg_engine)
+    # 逐节点重复执行，避免只检查最终表数而遗漏旧版升级路径。
+    for revision, count in (("0001_pg", 11), ("0002_quality", 15),
+                            ("0003_history_coverage", 18), ("0004_disclosure", 22)):
+        migrate(pg_engine, revision)
+        migrate(pg_engine, revision)
+        assert len(inspect(pg_engine).get_table_names()) == count + 1
     assert set(inspect(pg_engine).get_table_names()) == tables
 
 
