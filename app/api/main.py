@@ -6,13 +6,14 @@ from pathlib import Path
 import logging
 import os
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 
 from .. import config, store
 from ..store import query
-from . import queries, statistics
+from . import holdings, queries, statistics
 
 STATIC_DIR = Path(__file__).resolve().parent.parent.parent / "static"
 
@@ -172,4 +173,29 @@ def preview_status() -> FileResponse:
 @app.get("/preview/history")
 def preview_history() -> FileResponse:
     """返回历史分析的预览入口，缺少构建产物时沿用预览页面的 503 约定。"""
+    return preview_home()
+
+
+@app.get("/api/v2/holdings", response_class=Response)
+def institutional_holdings(request: Request) -> Response:
+    """在同一只读快照获取两期持仓、当前决定和参考列，按精确十进制返回 JSON。
+
+    撤回和原件变化需在下次请求生效，成功及错误都禁止缓存。结构未升级或
+    连接异常只影响本入口，浏览器不应看到数据库地址、表名和 SQL。
+    """
+    status = 200
+    try:
+        with db() as conn:
+            data = holdings.query(conn, request.query_params)
+    except HTTPException as exc:
+        status, data = exc.status_code, dict(detail=exc.detail)
+    except SQLAlchemyError:
+        status, data = 503, dict(detail=dict(code="holdings_unavailable", parameter=None))
+    return Response(holdings.encode(data), status_code=status, media_type="application/json",
+                    headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/preview/holdings")
+def preview_holdings() -> FileResponse:
+    """提供独立持仓预览，复用前端构建检查，不改变首页开关和既有书签。"""
     return preview_home()
